@@ -53,15 +53,15 @@ const S = {
   lobby() {
     const L = app.lob, host = !!app.host, me = L?.players.find(p => p.id === app.id), tm = app.cfg.mode === 'team', ok = me?.calib?.ok;
     const ready = L?.players.filter(p => p.conn).every(p => p.calib?.ok);
-    return `<div class="page">${head('Sala', 'leave')}<div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
-    <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div>
-    <p class="lab">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
+    return `<div class="page">${head('Sala', 'leave')}<div class="two"><div><div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
+    <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div><p class="note">Todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi.</p></div><div>
+    <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
     <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + p.team + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? 'alinhado' : 'falta alinhar'}</span></small></div>`).join('')}</div>
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
     ${host ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'sem mapa, não há paredes virtuais'}</small></div></div>` : ''}
     <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${ok ? 'Refazer alinhamento' : host ? 'Alinhar e mapear o ambiente' : 'Alinhar meu aparelho'}</button>
     ${host ? `<button class="btn pri" data-act="start" ${ready ? '' : 'disabled'}>Iniciar partida</button>` : ''}</div>
-    <p class="note">${host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião marcar os pontos A e B antes de alinhar.' : ok ? 'Aguardando o anfitrião iniciar.' : 'Use os mesmos pontos A e B do anfitrião.'}</p></div>`;
+    <p class="note">${host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião marcar os pontos A e B antes de alinhar.' : ok ? 'Aguardando o anfitrião iniciar.' : 'Use os mesmos pontos A e B do anfitrião.'}</p></div></div></div>`;
   },
   armory() {
     const w = app.aw ||= P.loadout.primary, W = WEAPONS[w], c = P.loadout.custom[w] ||= {}, r = resolveWeapon(w, c), on = unlocked(W);

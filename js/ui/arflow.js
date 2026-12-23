@@ -53,7 +53,7 @@ export class ARFlow {
           $('#re').onclick = () => { c.reset(); draw(); }; $('#ok').onclick = () => done({ ok: true, dist: ref?.dist || r.distance, method: 'points', kind: this.s.kind });
         };
       };
-      this.tick = () => { const e = $('#live'); if (!e || !$('#tap')) return; if (this.s.state === 'lost' || this.s.state === 'init') e.textContent = 'Mova o celular devagar para reconhecer o ambiente.'; else if (!this.s.floorHit()) e.textContent = 'Aponte a mira para o chão.'; else if (c.points.length === 1) { const d = c.liveDistance(); if (d) e.textContent = 'Distância até A: ' + m2(d); } else e.textContent = 'Chão encontrado.'; };
+      this.tick = () => { const e = $('#live'); if (!e || !$('#tap')) return; if (this.s.state === 'lost' || this.s.state === 'init') e.textContent = 'Mova o celular devagar para os lados, mostrando o chão, até o ambiente ser reconhecido.'; else if (!this.s.floorHit()) e.textContent = 'Aponte a mira para o chão.'; else if (c.points.length === 1) { const d = c.liveDistance(); if (d) e.textContent = 'Distância até A: ' + m2(d); } else e.textContent = 'Chão encontrado.'; };
       draw();
     });
   }

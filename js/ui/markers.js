@@ -28,6 +28,7 @@ class Marker {
   draw(d) {
     const hp = Math.round(this.hp * 60) / 60, key = [d.name, d.tag, d.dist, hp, d.ally, d.off].join('|'); if (key === this.key) return; this.key = key;
     const g = this.g, col = d.off ? '#8b887c' : d.ally ? ALLY : FOE; g.clearRect(0, 0, W, H);
+    const pl = g.createLinearGradient(24, 0, W - 24, 0), k = 'rgba(16,18,12,'; pl.addColorStop(0, k + '0)'); pl.addColorStop(.18, k + '.62)'); pl.addColorStop(.82, k + '.62)'); pl.addColorStop(1, k + '0)'); g.fillStyle = pl; g.fillRect(24, 2, W - 48, 96); // placa discreta: legível em parede clara
     g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 6; g.textBaseline = 'middle'; g.lineJoin = 'miter';
     g.font = '600 34px "Barlow Condensed", sans-serif';
     let n = d.name; while (g.measureText(n).width > 250 && n.length > 3) n = n.slice(0, -2).trimEnd() + '…';
@@ -39,7 +40,7 @@ class Marker {
     g.shadowBlur = 0; const bx = 62, bw = W - 124, by = 46;
     g.fillStyle = 'rgba(14,15,11,.72)'; g.fillRect(bx - 2, by - 2, bw + 4, 13); g.fillStyle = col; g.fillRect(bx, by, bw * hp, 9);
     g.fillStyle = 'rgba(14,15,11,.6)'; for (let i = 1; i < 4; i++) g.fillRect(bx + bw * i / 4 - 1, by, 2, 9);
-    g.shadowBlur = 5; g.font = '500 27px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
+    g.shadowBlur = 5; g.font = '500 27px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillStyle = d.ally ? '#cfe0b8' : '#ffb3a3';
     g.fillText([d.tag, d.dist].filter(Boolean).join('   '), W / 2, 82); g.textAlign = 'left'; g.shadowBlur = 0;
     g.fillStyle = col; g.beginPath(); g.moveTo(W / 2 - 7, 102); g.lineTo(W / 2 + 7, 102); g.lineTo(W / 2, 111); g.fill();
     this.t.needsUpdate = true;
