@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createARSession, createReticle } from '../ar/session.js';
 import { Calibrator } from '../ar/calibration.js';
 import { RoomMapper, KINDS } from '../ar/mapper.js';
+import { solvePair } from '../ar/pair.js';
 import { AutoRoom } from '../ar/roomscan.js';
 import { World } from '../sim/world.js';
 import { SAMPLE_MAPS } from '../sim/maps.js';
@@ -54,12 +55,34 @@ export class ARFlow {
     const guest = a.multi && !a.host, ref = a.ref; this.cal ||= new Calibrator(s);
     const c = this.cal;
     if (s.kind === 'gyro') await this.ask('<h3>Modo giroscópio</h3><p>Este aparelho acompanha só a rotação. Fique parado em um ponto durante toda a partida e segure o celular na altura do peito.</p>', [['k', 'Entendi', 'pri']]);
+    if (guest && ref?.method === 'auto') return this.pair(ref);
     let how = guest ? ref?.method : null;
-    if (!how || how === 'sim') how = await this.ask('<h3>Alinhar com o ambiente</h3><p>Escolha uma referência física. Em grupo, todos precisam usar a mesma.</p>', [['points', 'Dois pontos no chão', 'pri'], ...(c.markerAvailable ? [['marker', 'Marcador impresso ou em outra tela']] : []), ['x', 'Cancelar']]);
+    if (!how || how === 'sim') how = await this.ask('<h3>Alinhar com o ambiente</h3><p>No modo automático, cada convidado encosta o celular no seu e vocês andam juntos dois passos. Nenhum ponto para marcar.</p>', [['auto', 'Automático', 'pri'], ['points', 'Dois pontos no chão'], ...(c.markerAvailable ? [['marker', 'Marcador impresso ou em outra tela']] : []), ['x', 'Cancelar']]);
     if (how === 'x' || !how) return null;
+    if (how === 'auto') return await this.place() ? { ok: true, dist: null, method: 'auto', kind: s.kind } : null;
     if (how === 'marker' && c.markerAvailable) return this.marker(c, guest ? ref : null);
     if (how === 'marker') a.toast('Este modo não lê o marcador. Use o centro dele como A e o topo como direção B.');
     return this.points(c, guest ? ref : null);
+  }
+  /* dois celulares encostados fazem o mesmo caminho: daí saem direção, posição e escala */
+  async pair(ref) {
+    const s = this.s, a = this.app, move = s.caps.sixDof && ref.kind !== 'gyro'; if (!await this.place()) return null; let S = null, n = 0, t0 = 0, last = null;
+    return this.pend(ok => {
+      const intro = (msg = '') => { S = null; this.show(`<h3>Junte os celulares</h3><p>Segure seu celular encostado em cima do celular do anfitrião, os dois na horizontal e apontando para o mesmo lado, sem tampar as câmeras.${move ? ' Toque em Alinhar e deem dois passos para a frente, juntos e devagar.' : ' Toque em Alinhar e fiquem parados.'}</p><p id="live">${msg}</p><button class="btn pri c" id="pa">Alinhar</button><button class="btn c" id="no">Cancelar</button>`); $('#no').onclick = () => { this.tick = null; ok(null); }; $('#pa').onclick = () => { S = []; t0 = performance.now(); last = null; $('#pa').disabled = true; $('#pa').textContent = move ? 'Andem juntos' : 'Fiquem parados'; }; };
+      const end = () => {
+        const r = solvePair(S, { sixDof: move, freeScale: s.kind === 'slam', up: .075 }); if (!r) return intro('Poucas leituras. Tentem de novo.'); if (r.error) return intro(r.error); if (move && !r.moved) return intro('Faltou andar. Deem dois passos juntos.');
+        const k = s.trackingScale; if (s.kind === 'slam' && Math.abs(r.scale - 1) > .015 && !s.setTrackingScale(k * r.scale)) return intro('O rastreamento ainda não está estável. Tentem de novo.');
+        s.setArena(new THREE.Matrix4().makeRotationY(r.yaw).setPosition(...r.t)); this.tick = null; a.toast('Celulares alinhados.'); this.pairInfo = r; ok({ ok: true, dist: null, method: 'pair', kind: s.kind });
+      };
+      this.tick = () => {
+        const e = $('#live'), h = a.hp, now = performance.now(); if (!h || now - h.at > 1500) { if (e) e.textContent = 'Sem sinal da câmera do anfitrião. Peça para ele deixar a câmera do jogo aberta.'; if (S) intro(); return; }
+        if (!S) { if (e && /^Sem sinal/.test(e.textContent)) e.textContent = ''; return; } if (s.state === 'lost') return intro('Rastreamento perdido. Tentem de novo.');
+        if (h !== last) { last = h; S.push({ h, g: { p: s.camera.position.toArray(), q: s.camera.quaternion.toArray() } }); if (S.length > 200) S.shift(); }
+        let d = 0; for (const x of S) d = Math.max(d, Math.hypot(x.h.p[0] - S[0].h.p[0], x.h.p[2] - S[0].h.p[2])); if (e) e.textContent = move ? `Percorrido: ${m2(d)} de 1 m` : 'Lendo a direção'; const q = now - t0;
+        if (move ? (d > .98 && q > 1500) || q > 15000 : q > 2200) end();
+      };
+      intro();
+    });
   }
   points(c, ref) {
     if (this.dead) return null; c.reset(); this.reticle(true);
@@ -142,7 +165,7 @@ export class ARFlow {
   waiting() { if (!this.app.calib) { this.show('<h3>De volta à sala</h3><p>O alinhamento precisa ser refeito.</p>'); return this.app.recal(); } this.wait = true; this.onLobby(this.app.lob); }
   onLobby(L) {
     if (!this.wait || !L || this.app.game) return; const a = this.app, on = L.players.filter(p => p.conn), ok = on.every(p => p.calib?.ok), h = !!a.host;
-    this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}${h ? `<p>Código da sala: <b>${a.code}</b></p>` : on.find(p => p.id === a.id)?.calib?.ok ? '' : '<p>O anfitrião refez o alinhamento. Toque em Refazer.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>`);
+    this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}${h && !ok && a.ref?.method === 'auto' ? '<p>Quem falta alinhar encosta o celular em cima do seu, apontando para o mesmo lado. Depois vocês andam dois passos juntos.</p>' : ''}${h ? `<p>Código da sala: <b>${a.code}</b></p>` : on.find(p => p.id === a.id)?.calib?.ok ? '' : '<p>O anfitrião refez o alinhamento. Toque em Refazer.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>`);
     this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name);
     if ($('#go')) $('#go').onclick = () => a.host.start();
     $('#lb').onclick = () => { this.wait = false; a.exitAR(); }; $('#rc').onclick = () => { this.wait = false; a.recal(); };

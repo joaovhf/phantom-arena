@@ -58,10 +58,10 @@ const S = {
     <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
     <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? 'alinhado' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
-    ${host ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'sem mapa, não há paredes virtuais'}</small></div></div>` : ''}
-    <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${ok ? 'Refazer alinhamento' : host ? 'Alinhar e mapear o ambiente' : 'Alinhar meu aparelho'}</button>
+    ${host ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'reconhecido pela câmera ao abrir'}</small></div></div>` : ''}
+    <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${ok ? 'Refazer alinhamento' : host ? 'Abrir a câmera' : 'Alinhar com o anfitrião'}</button>
     ${host ? `<button class="btn pri" data-act="start" ${ready ? '' : 'disabled'}>Iniciar partida</button>` : ''}</div>
-    <p class="note">${host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião marcar os pontos A e B antes de alinhar.' : ok ? 'Aguardando o anfitrião iniciar.' : 'Use os mesmos pontos A e B do anfitrião.'}</p></div></div></div>`;
+    <p class="note">${host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião abrir a câmera.' : ok ? 'Aguardando o anfitrião iniciar.' : L.ref.method === 'auto' ? 'Fique ao lado do anfitrião: os dois celulares vão se alinhar encostados.' : 'Use os mesmos pontos do anfitrião.'}</p></div></div></div>`;
   },
   armory() {
     const w = app.aw ||= P.loadout.primary, W = WEAPONS[w], c = P.loadout.custom[w] ||= {}, r = resolveWeapon(w, c), on = unlocked(W);
@@ -137,7 +137,7 @@ const ACT = {
     await c.connect(); attach(c); app.go('lobby');
   }),
   async share() { const u = inviteUrl(), t = `Entre na minha partida do Phantom Arena. Código: ${app.code}`; try { if (navigator.share) await navigator.share({ title: 'Phantom Arena', text: t, url: u }); else { await navigator.clipboard.writeText(u); toast('Link copiado'); } } catch { } },
-  calib: guard(async () => { if (!app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião marcar os pontos A e B.'); await enterAR(P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
+  calib: guard(async () => { if (!app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião abrir a câmera.'); await enterAR(P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
   start() { app.host.setCfg(app.cfg); app.host.start(); },
 };
 
@@ -153,6 +153,7 @@ function onMsg(m) {
       if (app.game) { // voltou depois que a partida acabou: mostra o resultado ou retorna à sala
         app.game.myId = m.id; if (m.phase === 'ended' && m.result) { if (!app.shown) result(m.result); } else if (m.phase === 'lobby') { stopGame(); sheet.innerHTML = ''; app.flow?.waiting(); }
       } break;
+    case 'hp': if ([...(m.p || []), ...(m.q || [])].filter(Number.isFinite).length === 7) app.hp = { p: m.p, q: m.q, at: performance.now() }; break;
     case 'away': if (app.game) app.game.away = !!m.on; break;
     case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); redraw('lobby'); app.flow?.onLobby(m); break;
     case 'map': app.map = m.map; if (app.game) app.game.setMap(m.map); break;
@@ -189,7 +190,7 @@ async function flow() {
   const F = app.flow, ref = app.ref?.ref || 0; if (!F) return; setCalib(null);
   const cal = await F.calibrate(); if (app.flow !== F || app.game) return; if (!cal) return exitAR();
   setCalib({ ...cal, ref });
-  if (app.host) { const map = await app.flow.map(app.host.map); if (app.flow !== F || !app.host) return; if (map) app.host.setMap(map); }
+  if (app.host) { let bt = 0; app.session.addTicker(() => { const n = performance.now(); if (n - bt > 60 && app.host && app.multi) { bt = n; app.host.beacon(app.session.playerPose()); } }); const map = cal.method === 'auto' ? await F.scan() : await F.map(app.host.map); if (app.flow !== F || !app.host) return; if (map) app.host.setMap(map); }
   if (app.multi) app.host?.phase === 'live' || app.lob?.phase === 'live' ? play() : app.flow.waiting(); 
 }
 async function solo(kind) {

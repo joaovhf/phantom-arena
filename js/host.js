@@ -135,6 +135,8 @@ export class HostServer {
     this.phase = 'ended';
     this._all({ k: 's', s: this.match.snapshot() }); this.last = this.match.result(); this._all({ k: 'result', r: this.last });
   }
+  /* posição do anfitrião para quem ainda vai se alinhar encostando o celular no dele */
+  beacon(o) { for (const p of this.roster.values()) if (p.netId !== 'local' && p.conn && !p.calib?.ok) this._to(p, { k: 'hp', p: o.p, q: o.q }, false); }
   away(on) { this._all({ k: 'away', on }); } // anfitrião em segundo plano: a partida fica parada
   toLobby() { this.phase = 'lobby'; this.match = null; for (const p of [...this.roster.values()]) if (!p.conn) this.roster.delete(p.id); this._all({ k: 'relobby' }); this.lobby(); }
   close() { this._all({ k: 'closed' }); setTimeout(() => this.net?.close(), 250); }

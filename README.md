@@ -5,17 +5,17 @@ Combate tático em realidade aumentada no navegador, sozinho contra bots ou com 
 ## Jogar sozinho
 1. Abra o link no celular (Chrome no Android, Safari no iPhone) e toque em **Jogar contra bots**.
 2. Escolha modo e dificuldade, depois **Jogar com a câmera** e aceite câmera e movimento.
-3. Marque o ponto A e o ponto B no chão, mapeie paredes, portas e móveis (ou escolha espaço aberto) e comece.
+3. Gire devagar mostrando paredes e móveis: o jogo reconhece sozinho. Toque em **Começar** quando quiser; o reconhecimento continua durante a partida.
 Sem câmera por perto? **Treinar sem câmera** usa um ambiente virtual.
 
 ## Conectar dois celulares
 1. Ligue os dois na mesma rede Wi‑Fi. No primeiro: **Criar partida**, modo, **Abrir sala**.
 2. No segundo: leia o QR Code ou toque em **Entrar** e digite o código de 6 caracteres.
-3. O anfitrião toca em **Alinhar e mapear o ambiente** e marca A e B em dois detalhes do chão, com 2 m ou mais entre eles. Marca também um ponto C, ao lado dessa linha, que serve de conferência. Depois mapeia o local.
-4. O convidado toca em **Alinhar meu aparelho** e marca **os mesmos A e B, na mesma ordem**. Em seguida mira no mesmo C: se ele cair a mais de 20 cm de onde o anfitrião marcou, o jogo pede para refazer e a partida não começa.
+3. O anfitrião toca em **Abrir a câmera**, escolhe **Automático** e mostra o ambiente.
+4. O convidado toca em **Alinhar com o anfitrião**, encosta o celular em cima do celular dele (os dois na horizontal, apontando para o mesmo lado) e os dois andam juntos dois passos. Ninguém marca pontos.
 5. Com todos alinhados, o anfitrião inicia. O jogo precisa ficar aberto no aparelho do anfitrião.
 
-Alternativa aos dois pontos: `marcador.html` impresso (quadrado preto com 15 cm).
+Alternativas: dois pontos no chão com um terceiro de conferência, ou `marcador.html` impresso (quadrado preto com 15 cm).
 
 ## Arquitetura
 | Parte | Onde |
@@ -34,6 +34,7 @@ Alternativa aos dois pontos: `marcador.html` impresso (quadrado preto com 15 cm)
 - O relay de reserva cifra o tráfego com uma chave derivada do código da sala. Quem tem o código e altera o próprio programa consegue se passar por outro convidado nesse caminho. Jogue com pessoas de confiança.
 - O anfitrião é um dos celulares: se ele fechar o jogo, a partida acaba. Em segundo plano, ela para.
 - No giroscópio não há deslocamento: cada pessoa joga parada no lugar.
-- Paredes e móveis só escondem os inimigos depois de mapeados, exceto em aparelhos com profundidade por WebXR.
+- No iPhone, o reconhecimento usa pontos visuais: paredes lisas, sem quadros nem textura, podem não ser encontradas. Há correção à mão.
+- No giroscópio não há reconhecimento do ambiente.
 
 Licenças de modelos, sons e bibliotecas: `assets/CREDITS.md`.
