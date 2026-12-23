@@ -108,6 +108,8 @@ export class HostServer {
   }
   setCfg(c) { if (this.phase === 'live') return; Object.assign(this.cfg, c); this.lobby(); }
   setMap(map) { this.map = slim(map); this._all({ k: 'map', map: this.map }); this.lobby(); }
+  /* reconhecimento automático: melhora o mapa a qualquer momento, inclusive durante a partida */
+  updateMap(map) { const m = slim(map); if (this.match && this.phase === 'live' && !this.match.setMap(m)) return false; this.map = m; this._all({ k: 'map', map: m }); return true; }
   start() {
     if (this.phase === 'live') return;
     const map = this.map || EMPTY_MAP;

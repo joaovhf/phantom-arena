@@ -88,7 +88,7 @@ class BaseSession {
     this.lightRig = new THREE.Group();
     this.hemi = new THREE.HemisphereLight(0xf2f4f7, 0x5b5248, 1.5);
     const d = this.sun = new THREE.DirectionalLight(0xfff4e4, 1.9);
-    d.position.set(1.6, 5.5, 2.2); d.castShadow = true; d.shadow.mapSize.set(1024, 1024); d.shadow.bias = -0.0004; d.shadow.normalBias = 0.02;
+    d.position.set(1.6, 5.5, 2.2); d.castShadow = true; d.shadow.mapSize.set(512, 512); d.shadow.bias = -0.0004; d.shadow.normalBias = 0.02;
     Object.assign(d.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 14 }); d.shadow.radius = 5;
     this.lightRig.add(this.hemi, d, d.target); this.arenaRoot.add(this.lightRig);
   }
@@ -174,6 +174,7 @@ class BaseSession {
   /** Camera image for marker detection: {data,width,height,fx,fy,cx,cy,cam:Matrix4} or null */
   grabFrame() { return null; }
   detectedPlanes() { return []; }
+  worldPoints() { return []; }
   /** Drift fix from a marker whose arena pose is known: cam = true camera matrix in tracking space. Only tiers without 6DoF use it. */
   correctPose() {}
   _videoFrame(video, maxW = 960) {
@@ -188,7 +189,7 @@ class BaseSession {
   /** Focal length in video pixels, from the display projection and the object-fit: cover crop. */
   _videoFocal(W, H) { const s = Math.max(this.vw / W, this.vh / H); return (this.camera.projectionMatrix.elements[5] * this.vh) / 2 / s; }
   _meanLight(video, t) {
-    if (t - (this._lt || 0) < 500 || !(video?.videoWidth) || video.readyState < 2) return; this._lt = t;
+    if (t - (this._lt || 0) < (this._lit ? 3000 : 500) || !(video?.videoWidth) || video.readyState < 2) return; this._lt = t;
     const c = this._lc ||= Object.assign(document.createElement('canvas'), { width: 16, height: 16 }), g = this._lg ||= c.getContext('2d', { willReadFrequently: true });
     g.drawImage(video, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; let r = 0, gg = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
@@ -228,6 +229,7 @@ class WebXRSession extends BaseSession {
     try { probeSpace = await s.requestReferenceSpace('local-floor'); } catch { type = 'local'; }
     this.spaceType = type; void probeSpace;
     R.xr.enabled = true; R.xr.setReferenceSpaceType(type);
+    R.xr.setFramebufferScaleFactor(this.opts.xrScale || 0.65); // nativo em tela cheia derruba a taxa de quadros; o vídeo da câmera é do sistema e continua nítido
     this.scene.background = null; R.setClearColor(0, 0);
     this._shadowSave = R.getPixelRatio();
     await R.xr.setSession(s);
@@ -246,7 +248,7 @@ class WebXRSession extends BaseSession {
     const pose = f.getViewerPose(this.space);
     const vis = this.xr.visibilityState === 'visible' || this.xr.visibilityState === undefined;
     if (!pose) { this._bad = (this._bad || 0) + dt; this._set(this.state === 'init' ? 'init' : 'lost', 'sem pose'); return; }
-    const view = this.view = pose.views[0];
+    const view = this.view = pose.views[0]; if (this.vscale && view.requestViewportScale) view.requestViewportScale(this.vscale);
     // three only moves the camera during render(); do it now so that game logic sees this frame's pose
     _m.fromArray(view.transform.matrix).decompose(this.camera.position, this.camera.quaternion, _s);
     this.camera.projectionMatrix.fromArray(view.projectionMatrix); this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
@@ -333,14 +335,14 @@ export function loadXR8() {
   }));
 }
 class SlamSession extends BaseSession {
-  constructor(o) { super(o); this.kind = 'slam'; this.caps.sixDof = true; this.caps.camera = true; this.scaleMode = o.slamScale || 'absolute'; }
+  constructor(o) { super(o); this.kind = 'slam'; this.caps.sixDof = true; this.caps.camera = true; this.scaleMode = o.slamScale || 'responsive'; }
   async _open() {
     const XR8 = this.XR8 = await loadXR8(); await XR8.loadChunk?.('slam');
     if (this._stopped) throw arError('unsupported');
     const cv = this.feed = document.createElement('canvas'); this._under(cv); this._raw = { p: new THREE.Vector3(0, this.cameraHeight, 0), n: 0 };
-    this._fit(() => { const r = Math.min(devicePixelRatio || 1, 2); cv.width = Math.round(this.vw * r); cv.height = Math.round(this.vh * r); if (this._live) this._geom(); });
+    this._fit(() => { const r = Math.min(devicePixelRatio || 1, 1.5); cv.width = Math.round(this.vw * r); cv.height = Math.round(this.vh * r); if (this._live) this._geom(); });
     this.camera.position.set(0, this.cameraHeight, 0);
-    XR8.XrController.configure({ disableWorldTracking: false, scale: this.scaleMode, enableLighting: false, enableWorldPoints: false });
+    XR8.XrController.configure({ disableWorldTracking: false, scale: this.scaleMode, enableLighting: false, enableWorldPoints: true });
     XR8.clearCameraPipelineModules();
     XR8.addCameraPipelineModules([XR8.GlTextureRenderer.pipelineModule(), XR8.XrController.pipelineModule(), this._module()]);
     const md = navigator.mediaDevices, gum = md.getUserMedia; // the engine only reports 'failed': remember why, to tell a denial from an unusable camera
@@ -367,7 +369,7 @@ class SlamSession extends BaseSession {
       },
       onException: (e) => { console.warn('[ar] XR8', e); S.lastError = e; const m = String(e?.message || e?.type || e); S._no(/permission|denied|NotAllowed/i.test(m) ? arError(/motion|orientation/i.test(m) ? 'motion-denied' : 'camera-denied', m) : arError('unsupported', m)); },
       onUpdate: ({ processCpuResult }) => {
-        const r = processCpuResult?.reality; if (!r || !r.position) return; const p = S._raw.p;
+        const r = processCpuResult?.reality; if (!r || !r.position) return; S._wp = r.worldPoints; const p = S._raw.p;
         const jump = S._raw.n > 0 && Math.hypot(r.position.x - p.x, r.position.y - p.y, r.position.z - p.z) * S.trackingScale > 0.6;
         p.set(r.position.x, r.position.y, r.position.z); S._raw.n++; S._raw.t = performance.now();
         S.camera.quaternion.set(r.rotation.x, r.rotation.y, r.rotation.z, r.rotation.w); S.camera.position.copy(p).multiplyScalar(S.trackingScale);
@@ -385,6 +387,8 @@ class SlamSession extends BaseSession {
     this._wd = setInterval(() => { if (!this._hidden && !this.paused && performance.now() - (this._raw.t || 0) > (this._raw.n > 5 ? 1200 : 8000)) this._set('lost', 'rastreamento parado'); }, 400);
   }
   _update(dt, t) { this._meanLight(this.video, t); }
+  /** Feature points of the environment, tracking space (metres). */
+  worldPoints() { const k = this.trackingScale; return (this._wp || []).map((w) => ({ id: w.id, c: w.confidence, p: [w.position.x * k, w.position.y * k, w.position.z * k] })); }
   setTrackingScale(k) { // absolute factor over the engine's own unit
     if (!(k > 0.2 && k < 5)) return false;
     this.trackingScale = k; this.camera.position.copy(this._raw.p).multiplyScalar(k); this.camera.updateMatrixWorld(true); return true;

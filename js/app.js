@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { profile as P, save, level, xpFor, rankOf, unlocked, UNIFORMS, ACH, record } from './profile.js';
 import { WEAPONS, ATTACHMENTS, resolveWeapon } from './sim/weapons.js';
 import { loadWeaponAssets } from './art/weapons3d.js';
-import { loadSoldierAssets } from './art/soldiers.js';
+import { loadSoldierAssets, createSoldier } from './art/soldiers.js';
 import { createViewModel } from './art/viewmodel.js';
 import { createFX } from './art/fx.js';
 import { createAudio } from './art/audio.js';
@@ -12,7 +12,7 @@ import { ARFlow } from './ui/arflow.js';
 import { Game, MODES } from './game.js';
 import { HostServer } from './host.js';
 import { HostNet, ClientNet, cleanCode } from './net/net.js';
-import { probe } from './ar/session.js';
+import { probe, loadXR8 } from './ar/session.js';
 
 const $ = s => document.querySelector(s), ui = $('#ui'), sheet = $('#sheet');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -27,7 +27,7 @@ const renderer = app.renderer = new THREE.WebGLRenderer({ antialias: true, alpha
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 $('#view').append(renderer.domElement);
 const Q = { low: 1, mid: 1.5, high: 2 };
-app.pr = () => Math.min(devicePixelRatio, Q[P.settings.quality] || 1.75);
+app.pr = () => Math.min(devicePixelRatio, Q[P.settings.quality] || (matchMedia('(pointer:coarse)').matches ? 1.35 : 1.75));
 const fit = () => { if (!app.session) { renderer.setPixelRatio(app.pr()); renderer.setSize(innerWidth, innerHeight, false); } }; addEventListener('resize', fit); fit();
 let lastT = 0; const loop = t => { app.raf = requestAnimationFrame(loop); const dt = Math.min(.1, (t - lastT) / 1000 || .016); lastT = t; if (app.stage && !app.session) try { app.stage.frame(dt); } catch (e) { console.error(e); } };
 const loopOn = () => { cancelAnimationFrame(app.raf); app.raf = requestAnimationFrame(loop); };
@@ -155,7 +155,7 @@ function onMsg(m) {
       } break;
     case 'away': if (app.game) app.game.away = !!m.on; break;
     case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); redraw('lobby'); app.flow?.onLobby(m); break;
-    case 'map': app.map = m.map; app.flow?.setMap(m.map); break;
+    case 'map': app.map = m.map; if (app.game) app.game.setMap(m.map); break;
     case 'start': app.map = m.map; Object.assign(app.cfg, okCfg(m.cfg)); if (app.session && app.calib) play(); else toast('A partida começou. Alinhe o aparelho para entrar.'); break;
     case 'full': toast('A sala está cheia (8 jogadores).'); endAll(); break;
     case 'closed': toast('O anfitrião encerrou a sala.'); endAll(); break;
@@ -163,6 +163,10 @@ function onMsg(m) {
     case 'relobby': stopGame(); if (app.session) app.flow?.waiting(); else app.go('lobby'); break;
     default: app.game?.onMsg(m);
   }
+}
+async function assets() {
+  if (app.loaded) return; $('#overlay').hidden = false; sheet.className = 'full'; sheet.innerHTML = '<div class="panel"><h2>Preparando o equipamento</h2><div class="bar" id="ldb"><i></i></div><p>Só na primeira vez. Depois fica guardado no aparelho.</p></div>';
+  try { await app.loadP; } catch { throw new Error('Não foi possível baixar os modelos. Verifique a internet e recarregue a página.'); } finally { sheet.innerHTML = ''; }
 }
 function safety() {
   if (P.safety) return Promise.resolve();
@@ -176,10 +180,10 @@ const portrait = matchMedia('(orientation:portrait) and (pointer:coarse)');
 async function landscape() { try { if (!document.fullscreenElement && document.documentElement.requestFullscreen && matchMedia('(pointer:coarse)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { } try { await screen.orientation?.lock?.('landscape'); } catch { } }
 portrait.addEventListener('change', () => { if (app.game) app.game.setPause(portrait.matches || app.session.state === 'lost', 'tracking'); });
 async function enterAR(kind) {
-  await safety();
+  await safety(); await assets();
   if (app.session) return; if (kind === 'sim' || kind === 'gyro') landscape();
   $('#overlay').hidden = false; ui.hidden = true; sheet.className = ''; cancelAnimationFrame(app.raf);
-  try { app.flow = new ARFlow(app, kind); await app.flow.open(); } catch (e) { app.session = null; exitAR(); throw e; }
+  try { app.flow = new ARFlow(app, kind); await app.flow.open(); prewarm(); } catch (e) { app.session = null; exitAR(); throw e; }
 }
 async function flow() {
   const F = app.flow, ref = app.ref?.ref || 0; if (!F) return; setCalib(null);
@@ -191,7 +195,9 @@ async function flow() {
 async function solo(kind) {
   app.multi = false; await enterAR(kind);
   app.host = new HostServer({ cfg: { ...app.cfg } }); attach(app.host.local());
-  await flow(); if (app.session) app.host.start();
+  if (app.session.kind === 'sim') await flow();
+  else { const F = app.flow, h = app.host; if (!await F.place()) return; setCalib({ ok: true, method: 'auto', kind: app.session.kind }); const m = await F.scan(); if (app.flow !== F || app.host !== h) return; if (!m) return exitAR(); h.setMap(m); }
+  if (app.session) app.host.start();
 }
 function exitAR() {
   stopGame(); app.wl?.release?.()?.catch?.(() => { }); app.wl = null; if (app.calib) setCalib(null); try { app.session?.stop(); } catch (e) { console.error(e); } app.flow?.dispose(); app.flow = app.session = null; sheet.innerHTML = ''; $('#overlay').hidden = true;
@@ -213,15 +219,27 @@ function play() {
 }
 /* qualidade dinâmica: baixa a resolução antes de deixar cair a fluidez */
 let slow = 0, fast = 0;
+const shadowsOff = () => { const s = app.session?.sun; if (s) s.castShadow = false; };
+/* tudo o que o combate usa é enviado à placa de vídeo antes de começar, para não travar no primeiro inimigo */
+async function prewarm() {
+  const s = app.session; if (!s || app.warm === s) return; app.warm = s; const L = [];
+  try {
+    for (const cls of ['assault', 'scout', 'heavy']) { const o = createSoldier({ cls, weapon: 'assault', team: null, uniform: null, seed: 3 }); o.object.position.set(0, 0, -4); s.arenaRoot.add(o.object); L.push(o); }
+    s.scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (m[k]?.image) renderer.initTexture(m[k]); });
+    await Promise.race([renderer.compileAsync(s.scene, s.camera), new Promise(r => setTimeout(r, 2500))]);
+  } catch (e) { console.warn('prewarm', e); } finally { for (const o of L) { o.object.removeFromParent(); o.dispose(); } }
+}
 function tune(fps) {
-  if (P.settings.quality !== 'auto' || app.session?.kind === 'webxr') { if (app.game) app.game.low = fps < 26; return; }
+  const g = app.game, xs = app.session; if (!g) return; g.low = fps < 32;
+  if (P.settings.quality !== 'auto') return;
+  if (xs.kind === 'webxr') { slow = fps < 28 ? slow + 1 : 0; fast = fps > 50 ? fast + 1 : 0; const v = xs.vscale || 1; if (slow > 1) { slow = 0; if (v > .55) xs.vscale = Math.max(.5, v * .82); else shadowsOff(); app.fx.setQuality(0); } else if (fast > 16 && v < 1) { fast = 0; xs.vscale = Math.min(1, v * 1.12); } return; }
   slow = fps < 27 ? slow + 1 : 0; fast = fps > 52 ? fast + 1 : 0; const pr = renderer.getPixelRatio();
-  if (slow > 3 && pr > .8) { renderer.setPixelRatio(Math.max(.8, pr * .82)); slow = 0; app.game.low = true; app.fx.setQuality(0); } else if (fast > 16 && pr < app.pr()) { renderer.setPixelRatio(Math.min(app.pr(), pr * 1.12)); fast = 0; app.game.low = false; app.fx.setQuality(2); }
-  if (slow > 6 && pr <= .8 && renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; app.session.scene.traverse(o => o.material && (o.material.needsUpdate = true)); slow = 0; }
+  if (slow > 1 && pr > .8) { renderer.setPixelRatio(Math.max(.8, pr * .82)); slow = 0; app.game.low = true; app.fx.setQuality(0); } else if (fast > 16 && pr < app.pr()) { renderer.setPixelRatio(Math.min(app.pr(), pr * 1.12)); fast = 0; app.game.low = false; app.fx.setQuality(2); }
+  if (slow > 2 && pr <= .8) { shadowsOff(); slow = 0; }
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };
 }
@@ -240,12 +258,17 @@ document.addEventListener('visibilitychange', () => { app.audio?.unlock?.(); if 
 
 /* ---------- carga ---------- */
 (async () => {
-  const prog = [0, 0], up = () => { const b = $('#bootb'); if (b) b.style.transform = `scaleX(${.05 + .85 * (prog[0] + prog[1]) / 2})`; };
+  const prog = app.prog = [0, 0], up = () => { const b = $('#ldb i') || $('#bootb'); if (b) b.style.transform = `scaleX(${.05 + .85 * (prog[0] + prog[1]) / 2})`; };
   try {
-    app.caps = await probe();
-    await Promise.all([loadWeaponAssets(v => { prog[0] = v; up(); }), loadSoldierAssets(v => { prog[1] = v; up(); }), document.fonts?.load('600 20px "Barlow Condensed"')]);
-    app.audio = createAudio(); app.audio.volume = P.settings.volume; app.vm = await createViewModel(); app.stage = new Stage(renderer, $('#view'));
+    app.caps = await probe(); await Promise.race([document.fonts?.load('600 20px "Barlow Condensed"'), new Promise(r => setTimeout(r, 1200))]);
+    // o menu aparece já; modelos e texturas chegam em segundo plano e o jogo só espera por eles ao entrar na partida
+    app.loadP = (async () => {
+      await Promise.all([loadWeaponAssets(v => { prog[0] = v; up(); }), loadSoldierAssets(v => { prog[1] = v; up(); })]);
+      app.audio = createAudio(); app.audio.volume = P.settings.volume; app.vm = await createViewModel(); app.stage = new Stage(renderer, $('#view')); app.loaded = true; app.ready = true;
+      $('#ldb')?.remove(); if (!app.session && ui.children.length) { const l = P.loadout; if (app.screen === 'home') app.stage.home(l); else if (['armory', 'gear'].includes(app.screen)) app.go(app.screen); else app.stage.home(l); }
+      if (app.caps.slam && !app.caps.webxr && P.settings.tracking !== 'gyro') loadXR8().then(x => x.loadChunk?.('slam')).catch(() => { }); // motor de rastreamento do iPhone já fica pronto
+    })(); app.loadP.catch(e => { console.error(e); app.loadErr = e; });
     const c = cleanCode(new URLSearchParams(location.search).get('sala')); if (c.length === 6) { app.code = c; app.go('join'); } else app.go('home');
-    loopOn(); app.ready = true;
+    loopOn(); app.menu = performance.now(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
   } catch (e) { console.error(e); $('#bootp').textContent = 'Não foi possível carregar o jogo. Recarregue a página. (' + e.message + ')'; }
 })();

@@ -15,7 +15,7 @@ export function loadKit(onProgress) {
     const tl = new THREE.TextureLoader(); const tex = {};
     const names = ['body_a', 'body_b', 'body_c', 'kit_a', 'kit_b', 'kit_c', 'kit_d', 'kit_e'].flatMap(n => [n + '_c', n + '_n']);
     await Promise.all(names.map(async n => {
-      const t = await tl.loadAsync(BASE + n + '.jpg'); t.flipY = false; t.anisotropy = 4;
+      const t = await tl.loadAsync(BASE + n + '.webp'); t.flipY = false; t.anisotropy = 2;
       t.colorSpace = n.endsWith('_c') ? THREE.SRGBColorSpace : THREE.NoColorSpace; tex[n] = t; tick();
     }));
     A.J = meta.joints; A.P = meta.parents; A.J.forEach((n, i) => (A.I[n] = i));

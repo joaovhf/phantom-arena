@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createARSession, createReticle } from '../ar/session.js';
 import { Calibrator } from '../ar/calibration.js';
 import { RoomMapper, KINDS } from '../ar/mapper.js';
+import { AutoRoom } from '../ar/roomscan.js';
 import { World } from '../sim/world.js';
 import { SAMPLE_MAPS } from '../sim/maps.js';
 import { profile as P, save } from '../profile.js';
@@ -25,6 +26,27 @@ export class ARFlow {
   pend(f) { if (this.dead) return Promise.resolve(null); return new Promise(ok => { this.res = ok; f(ok); }); }
   ask(h, btns, full) { return this.pend(ok => { this.show(h + btns.map(([k, t, c = '']) => `<button class="btn ${c}" data-k="${k}">${t}</button>`).join(''), full); this.sheet.querySelectorAll('[data-k]').forEach(b => b.onclick = () => ok(b.dataset.k)); }); }
   reticle(on) { let e = $('.ret'); if (on && !e) { e = document.createElement('div'); e.className = 'ret'; $('#overlay').append(e); } else if (!on) e?.remove(); if (on && !this.ret3) this.ret3 = createReticle?.(); }
+  /* ---- reconhecimento automático: ninguém marca nada ---- */
+  async place() { // origem da arena no chão, sob o jogador, olhando para a frente
+    const s = this.s, t0 = performance.now(); this.show('<h3>Reconhecendo o ambiente</h3><p>Aponte para o chão à sua frente e mova o celular devagar.</p>');
+    while (!this.dead && (s.state === 'init' || s.state === 'lost' || performance.now() - t0 < 900) && performance.now() - t0 < 12000) await new Promise(r => setTimeout(r, 80));
+    if (this.dead) return false; s.camera.updateMatrixWorld(true); const c = s.camera.matrixWorld.elements; s.setArena(new THREE.Matrix4().makeRotationY(Math.atan2(c[8], c[10])).setPosition(c[12], s.floorY, c[14])); return true;
+  }
+  startScan() { // continua ligado durante a partida
+    this.room?.dispose(); this.room = new AutoRoom(this.s, THREE); this.room.onMap = m => { this.found = m; if (this.app.game && this.app.host) this.app.host.updateMap(m); else { this.s.setWorldMap(m); this.onFound?.(m); } }; return this.room.ok;
+  }
+  async scan() {
+    const s = this.s, open = { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null }; if (this.dead) return null; this.found = null;
+    if (!this.startScan()) { const k = await this.ask('<h3>Pronto para jogar</h3><p>Este modo do aparelho não mede o ambiente, então os inimigos aparecem em espaço aberto. Fique parado e gire o corpo.</p>', [['k', 'Começar', 'pri'], ['m', 'Marcar paredes à mão']]); return k === 'm' ? this.edit(null) : k ? open : null; }
+    s.setOccluderDebug(true);
+    const k = await this.pend(ok => {
+      this.show('<h3>Mostre o ambiente</h3><p>Gire devagar, passando a câmera pelas paredes e móveis. O jogo reconhece sozinho e continua aprendendo durante a partida.</p><p id="live" style="font-weight:600">Procurando paredes</p><button class="btn pri c" id="go1">Começar</button><button class="btn c" id="mn">Corrigir à mão</button>');
+      this.onFound = m => { const e = $('#live'); if (e) e.textContent = `Reconhecidos: ${m.walls.length} ${m.walls.length === 1 ? 'parede' : 'paredes'}, ${m.boxes.length} ${m.boxes.length === 1 ? 'móvel' : 'móveis'}`; };
+      $('#go1').onclick = () => ok('go'); $('#mn').onclick = () => ok('m');
+    });
+    this.onFound = null; s.setOccluderDebug(P.settings.occDebug); if (!k) return null; if (k === 'm') { this.room.dispose(); return this.edit(this.found); }
+    const m = this.found, W = m && new World(m); return W && W.cellArea(W.mainComp) >= 3 ? m : open;
+  }
   /* ---- alinhamento ---- */
   async calibrate() {
     const s = this.s, a = this.app;
@@ -90,8 +112,8 @@ export class ARFlow {
     const s = this.s;
     if (s.kind === 'sim') { const k = await this.ask('<h3>Escolha o ambiente de treino</h3>', [['apartamento', 'Apartamento', 'pri'], ['sala', 'Sala pequena'], ['galpao', 'Galpão'], ['x', 'Voltar']], true); if (!k) return null; if (k === 'x') { this.app.exitAR(); return null; } const st = { apartamento: [1.2, 1.2], sala: [.9, .1], galpao: [2, 1.4] }[k]; if (s.sim?.p) { s.sim.p[0] = st[0]; s.sim.p[2] = st[1]; } return SAMPLE_MAPS[k]; }
     const saved = P.maps[0];
-    const k = await this.ask('<h3>Mapear o ambiente</h3><p>Marque paredes, portas e móveis. É isso que permite aos inimigos se esconder atrás deles e sair pelas portas. Leva cerca de um minuto.</p>', [['new', 'Mapear agora', 'pri'], ...(cur ? [['cur', 'Manter o mapa atual']] : []), ...(saved && !cur ? [['old', 'Usar o último mapa (mesmos pontos A e B)']] : []), ['open', 'Jogar em espaço aberto, sem paredes']]);
-    if (!k) return null; if (k === 'cur') return cur; if (k === 'open') return { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
+    const k = await this.ask('<h3>Mapear o ambiente</h3><p>O jogo reconhece paredes e móveis para os inimigos se esconderem atrás deles.</p>', [['auto', 'Reconhecer sozinho', 'pri'], ['new', 'Marcar à mão'], ...(cur ? [['cur', 'Manter o mapa atual']] : []), ...(saved && !cur ? [['old', 'Usar o último mapa (mesmos pontos A e B)']] : []), ['open', 'Jogar em espaço aberto, sem paredes']]);
+    if (!k) return null; if (k === 'auto') return this.scan(); if (k === 'cur') return cur; if (k === 'open') return { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
     return this.edit(k === 'old' ? saved : null);
   }
   edit(base) {
@@ -127,5 +149,5 @@ export class ARFlow {
   }
   setMap() { }
   end() { this.wait = false; this.tick = null; this.reticle(false); const r = this.res; this.res = null; r?.(null); }
-  dispose() { this.dead = true; this.cal?.stopMarker(); this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
+  dispose() { this.dead = true; this.room?.dispose(); this.cal?.stopMarker(); this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
 }

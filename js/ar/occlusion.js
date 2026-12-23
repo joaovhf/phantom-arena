@@ -84,7 +84,7 @@ export class DepthOcclusion {
       this.mat.uniforms.tDepth.value = this.tex; this.mat.uniforms.uSize.value.set(info.width, info.height);
     }
     const src = format === 'float32' ? new Float32Array(info.data) : new Uint16Array(info.data);
-    const dst = this.tex.image.data, k = info.rawValueToMeters;
+    this.info = { w: info.width, h: info.height, m: info.normDepthBufferFromNormView.matrix }; const dst = this.tex.image.data, k = info.rawValueToMeters;
     for (let i = 0; i < n; i++) dst[i] = src[i] * k;
     this.tex.needsUpdate = true;
     this.mat.uniforms.uFromView.value.fromArray(info.normDepthBufferFromNormView.matrix);

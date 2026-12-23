@@ -118,8 +118,8 @@ export function loadWeaponAssets(onProgress) {
   if (cache.ready) return cache.ready;
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader(), ids = [...WEAPON_IDS, 'attach', 'scope']; let n = 0;
   return (cache.ready = Promise.all(ids.map(async (id) => {
-    const [g, t] = await Promise.all([gl.loadAsync(BASE + id + '.glb'), id === 'scope' ? null : tl.loadAsync(BASE + id + '_mask.jpg')]);
-    if (t) { t.flipY = false; t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; cache.mask[id] = t; }
+    const [g, t] = await Promise.all([gl.loadAsync(BASE + id + '.glb'), id === 'scope' ? null : tl.loadAsync(BASE + id + '_mask.webp')]);
+    if (t) { t.flipY = false; t.anisotropy = 2; t.colorSpace = THREE.NoColorSpace; cache.mask[id] = t; }
     cache.gltf[id] = g.scene; onProgress?.(++n / ids.length);
   })).then(() => true).catch((e) => { cache.ready = null; throw e; }));
 }

@@ -15,7 +15,7 @@ export const CLS = { scout: 'Batedor', assault: 'Assalto', defender: 'Defensor',
 export class Game {
   constructor(o) {
     Object.assign(this, o); // session, camera, link, host, myId, cfg, map, audio, vm, fx, loadout, settings, onEnd, onMenu
-    this.world = new World(this.map); this.snaps = []; this.off = null; this.delay = this.host && !this.multi ? 0.07 : 0.14;
+    this.world = this.host?.match?.world || new World(this.map); this.snaps = []; this.off = null; this.delay = this.host && !this.multi ? 0.07 : 0.14;
     this.bots = new Map(); this.others = new Map(); this.names = {}; this.evN = 0; this.seq = 1; this.rec = { p: 0, y: 0 };
     this.trigger = false; this.lastShot = -9; this.ads = false; this.slot = 0; this.ammo = null; this.now = 0; this.poseT = 0; this.busy = 0;
     this.local = { shots: 0, hits: 0, headshots: 0, bosses: 0 }; this.lastDir = {}; this.wave = 0; this.ownPause = false; this.lost = false; this.speed = 0;
@@ -72,6 +72,7 @@ export class Game {
       }
     } else if (m.k === 'e') { if (m.n <= this.evN) return; this.evN = m.n; for (const e of m.ev) this.event(e); }
   }
+  setMap(map) { this.map = map; this.world = this.host?.match?.world || new World(map); this.marks.world = this.world; this.session.setWorldMap(map, this.world); }
   botAt(id) { return this.bots.get(id)?.s; }
   event(e) {
     const mine = e.by === this.myId, vol = this.audio;

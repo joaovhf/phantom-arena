@@ -70,6 +70,16 @@ export class Match {
     this.lives = 0; this.winner = null; this.frozen = false;
     this.maxAlive = Math.max(2, Math.min(8, Math.round(this.world.cellArea(this.world.mainComp) / 3)));
   }
+  /** O ambiente conhecido mudou durante a partida (reconhecimento automático). false = mapa recusado. */
+  setMap(map) {
+    const W = new World(map); if (W.cellArea(W.mainComp) < 3) return false; this.world = W;
+    this.maxAlive = Math.max(2, Math.min(8, Math.round(W.cellArea(W.mainComp) / 3))); const comp = this.playerComp();
+    for (const b of this.bots) if (b.alive) {
+      b.path = null; b.act = null; b.cover = null;
+      if (W.clearance(b.x, b.z, 0.5) < NAV_RADIUS || W.compAt(b.x, b.z) !== comp) { const k = W.nearestCell(b.x, b.z, NAV_RADIUS, 4, comp); if (k >= 0) { b.x = W._cx(k); b.z = W._cz(k); b.hist.length = 0; } }
+    }
+    return true;
+  }
   emit(e) { this.events.push(e); if (this.events.length > 4000) this.events.splice(0, 2000); }
   drainEvents() { const e = this.events; this.events = []; return e; }
   humanCount() { let n = 0; for (const p of this.players.values()) if (!p.left) n++; return Math.max(1, n); }

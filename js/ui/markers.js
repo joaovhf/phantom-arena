@@ -47,6 +47,7 @@ class Marker {
   }
   dispose() { this.s.removeFromParent(); this.t.dispose(); this.m.dispose(); }
 }
+const VP = new THREE.Vector3();
 export class Markers {
   constructor({ root, world, camera, depth }) { this.depth = !!depth; this.root = root; this.world = world; this.cam = camera; this.map = new Map(); this.n = 0; }
   /** list: [{id,ally,name,tag,hp,head:[x,y,z] topo da cabeça na arena,chest:[..],off}]  eye: posição do jogador na arena */
@@ -67,6 +68,9 @@ export class Markers {
       const p = m.e.f(d.head, dt); m.s.position.set(p[0], p[1] + .1 + Math.min(.12, dist * .012), p[2]);
       m.s.visible = m.o > .02; if (!m.s.visible) return;
       m.m.opacity = m.o * .95; const px = clamp(176 - dist * 6, 120, 168), w = px * 2 / (P[0] * innerWidth); m.s.scale.set(w, w * H / W, 1);
+      // muito perto, a placa sairia pelo topo da tela: desce o necessário (até 40 cm)
+      VP.copy(m.s.position); this.root.localToWorld(VP); VP.applyMatrix4(this.cam.matrixWorldInverse); const z = -VP.z, lim = 1 - (px * H / W + 10) / innerHeight;
+      if (z > .1) { const ny = (VP.y * P[5]) / z; if (ny > lim) m.s.position.y -= Math.min(.4, (ny - lim) * z / P[5]); }
       const r = dist < 10 ? Math.round(dist * 2) / 2 : Math.round(dist); if (m.r === undefined || Math.abs(dist - m.r) > .35) m.r = r;
       m.draw({ ...d, dist: String(m.r).replace('.', ',') + ' m' });
     });
