@@ -19,8 +19,10 @@ const META = {
 export const weaponMeta = (id) => META[id] || META.assault;
 
 // linear albedo of the coating
-const FIN = { black: [.022, .023, .025], tan: [.235, .165, .098], fde: [.235, .165, .098], olive: [.060, .068, .036], od: [.060, .068, .036], green: [.060, .068, .036], grey: [.090, .096, .102], gray: [.090, .096, .102], worn: [.050, .050, .050], camo: [.16, .13, .08] };
+const FIN = { black: [.029, .030, .032], tan: [.235, .165, .098], fde: [.235, .165, .098], olive: [.060, .068, .036], od: [.060, .068, .036], green: [.060, .068, .036], grey: [.090, .096, .102], gray: [.090, .096, .102], worn: [.050, .050, .050], camo: [.16, .13, .08] };
 const cache = { ready: null, gltf: {}, mask: {}, mats: {} };
+/** view depth below which gun parts are cut: aiming, everything behind the receiver would sit against the eye. Driven by the view model. */
+export const NEAR = { value: .03 };
 let detailN = null, camoT = null;
 
 function noiseTile(n, oct, seed) { // tileable value noise
@@ -57,13 +59,13 @@ function gunMaterial(maskId, finish) {
   const key = maskId + ':' + finish; if (cache.mats[key]) return cache.mats[key];
   textures();
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, aoMap: cache.mask[maskId], aoMapIntensity: 1, normalMap: detailN, normalScale: new THREE.Vector2(1, 1), envMapIntensity: 1 });
-  const u = { uFin: { value: V(...(FIN[finish] || FIN.black)) }, uWear: { value: finish === 'worn' ? 1.5 : .62 }, uCamo: { value: finish === 'camo' ? 1 : 0 }, tCamo: { value: camoT } };
+  const u = { uFin: { value: V(...(FIN[finish] || FIN.black)) }, uWear: { value: finish === 'worn' ? 1.5 : .62 }, uCamo: { value: finish === 'camo' ? 1 : 0 }, tCamo: { value: camoT }, uNear: NEAR };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color;varying vec4 vCls;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCls=color;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCls;uniform vec3 uFin;uniform float uWear,uCamo;uniform sampler2D tCamo;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCls;uniform vec3 uFin;uniform float uNear;uniform float uWear,uCamo;uniform sampler2D tCamo;')
       .replace('#include <color_fragment>', `
-        { float zd=vViewPosition.z; if(zd<.16){ float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(smoothstep(.10,.155,zd)<ign+.004) discard; } } // parts against the player's cheek fall out of focus
+        if(vViewPosition.z<uNear) discard;
         vec4 pm=texture2D(aoMap,vAoMapUv);float gn=smoothstep(.28,.72,pm.b);
         float met=step(.4,vCls.g);
         float wear=clamp(smoothstep(.30,.95,pm.g*(.35+1.1*gn))*uWear,0.,1.);
@@ -97,7 +99,7 @@ function reticleMat() {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uHolo: { value: 0 } },
     vertexShader: 'varying vec3 vP;varying vec3 vC;void main(){vP=position;vC=(inverse(modelViewMatrix)*vec4(0.,0.,0.,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 vP;varying vec3 vC;uniform float uHolo;void main(){vec3 d=vP-vC;vec2 a=d.xy/max(1e-4,-d.z);if(d.z>0.)discard;float r=length(a);
-      float w=fwidth(r)*1.2+.0002;float dotA=1.-smoothstep(.0021-w,.0021+w,r);float g=exp(-r*r/(.006*.006))*.30;
+      float w=fwidth(r)*1.2+.0002;float dotA=1.-smoothstep(.0030-w,.0030+w,r);float g=exp(-r*r/(.007*.007))*.45;
       float ring=uHolo*(1.-smoothstep(.0011,.0011+w,abs(r-.0165)));float t=uHolo*(1.-smoothstep(.0009,.0009+w,min(abs(a.x),abs(a.y))))*step(.0165,r)*step(r,.0215);
       float k=clamp(dotA+max(ring,t)*.9+g*.5,0.,1.);vec3 c=mix(vec3(.10,.16,.20),vec3(1.,.07,.03),k);gl_FragColor=vec4(c,max(k,.07));}`,
   });

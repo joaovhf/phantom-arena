@@ -87,7 +87,7 @@ const S = {
     const s = P.settings, c = app.caps;
     return `<div class="page">${head('Ajustes')}<p class="lab">Rastreamento</p>${seg('s-tracking', [['auto', 'Automático'], ['webxr', 'WebXR', !c.webxr], ['slam', 'Visual (SLAM)', !c.slam], ['gyro', 'Giroscópio', !c.gyro]], s.tracking)}<p class="note">Automático escolhe o melhor modo do aparelho. O giroscópio só acompanha rotação: jogue parado no lugar.</p>
     <p class="lab">Altura do celular ao jogar</p>${seg('s-height', [[1.2, '1,20 m'], [1.35, '1,35 m'], [1.45, '1,45 m'], [1.6, '1,60 m']], s.height)}<p class="lab">Qualidade gráfica</p>${seg('s-quality', [['auto', 'Automática'], ['low', 'Baixa'], ['mid', 'Média'], ['high', 'Alta']], s.quality)}
-    <p class="lab">Volume</p>${seg('s-volume', [[0, 'Mudo'], [.4, 'Baixo'], [.8, 'Médio'], [1, 'Alto']], s.volume)}<p class="lab">Vibração</p>${seg('s-haptics', [['1', 'Ligada'], ['', 'Desligada']], s.haptics ? '1' : '')}<p class="lab">Contorno dos obstáculos na partida</p>${seg('s-occDebug', [['1', 'Mostrar'], ['', 'Ocultar']], s.occDebug ? '1' : '')}
+    <p class="lab">Volume</p>${seg('s-volume', [[0, 'Mudo'], [.4, 'Baixo'], [.8, 'Médio'], [1, 'Alto']], s.volume)}<p class="lab">Botão de mira</p>${seg('s-aimHold', [['', 'Tocar para alternar'], ['1', 'Segurar para mirar']], s.aimHold ? '1' : '')}<p class="lab">Vibração</p>${seg('s-haptics', [['1', 'Ligada'], ['', 'Desligada']], s.haptics ? '1' : '')}<p class="lab">Contorno dos obstáculos na partida</p>${seg('s-occDebug', [['1', 'Mostrar'], ['', 'Ocultar']], s.occDebug ? '1' : '')}
     <p class="lab">Privacidade</p><p class="note">A imagem da câmera é processada só neste aparelho. Nada é gravado nem enviado. Entre os aparelhos circulam apenas posição, disparos, vida, pontuação e o mapa simplificado do ambiente. O progresso fica salvo neste navegador.</p>
     <p class="lab">Créditos</p><p class="note"><a href="assets/CREDITS.md" target="_blank" style="color:inherit">Modelos, sons e bibliotecas</a>. Rastreamento visual: XR Engine © 2026 Niantic Spatial, Inc., <a href="vendor/xr8/LICENSE" target="_blank" style="color:inherit">licença e isenção de garantias</a>.</p></div>`;
   },
@@ -115,7 +115,7 @@ ui.addEventListener('click', e => {
   if (set) {
     if (set === 'team') return app.link?.send({ k: 'me', team: v });
     if (set === 'aw') app.aw = v; else if (set.startsWith('att-')) P.loadout.custom[app.aw][set.slice(4)] = v;
-    else if (set.startsWith('s-')) { const k = set.slice(2); P.settings[k] = ['height', 'volume'].includes(k) ? +v : ['haptics', 'occDebug'].includes(k) ? !!v : v; if (app.audio) app.audio.volume = P.settings.volume; fit(); }
+    else if (set.startsWith('s-')) { const k = set.slice(2); P.settings[k] = ['height', 'volume'].includes(k) ? +v : ['haptics', 'occDebug', 'aimHold'].includes(k) ? !!v : v; if (app.audio) app.audio.volume = P.settings.volume; fit(); }
     else if (['gloves', 'uniform'].includes(set)) P.loadout[set] = v; else if (set === 'watch') P.loadout.watch = !!v;
     else app.cfg[set] = ['difficulty', 'timeLimit', 'bots'].includes(set) ? +v : v;
     save(); app.go(app.screen);

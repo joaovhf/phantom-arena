@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { World } from './sim/world.js';
 import { WEAPONS, resolveWeapon } from './sim/weapons.js';
 import { createSoldier, createRemotePlayer } from './art/soldiers.js';
+import { AimZoom } from './ar/zoom.js';
 import { Markers } from './ui/markers.js';
 const $ = (s, r = document) => r.querySelector(s);
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -19,7 +20,7 @@ export class Game {
     this.trigger = false; this.lastShot = -9; this.ads = false; this.slot = 0; this.ammo = null; this.now = 0; this.poseT = 0; this.busy = 0;
     this.local = { shots: 0, hits: 0, headshots: 0, bosses: 0 }; this.lastDir = {}; this.wave = 0; this.ownPause = false; this.lost = false; this.speed = 0;
     this.root = new THREE.Group(); this.session.arenaRoot.add(this.root);
-    this.marks = new Markers({ root: this.root, world: this.world, camera: this.camera }); this.hud = $('#hud'); this.bind(); this.tele = { frames: 0, t: 0 }; this.pose = { p: [0, 1.5, 0], q: [0, 0, 0, 1] }; this.arcs = [];
+    this.marks = new Markers({ root: this.root, world: this.world, camera: this.camera, depth: this.session.caps.depth }); this.zoom = new AimZoom(this.session, this.vm); this.hud = $('#hud'); this.bind(); this.tele = { frames: 0, t: 0 }; this.pose = { p: [0, 1.5, 0], q: [0, 0, 0, 1] }; this.arcs = [];
     this.setWeapon(this.loadout.primary, true);
   }
   /* ---- entrada ---- */
@@ -30,7 +31,7 @@ export class Game {
       for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, () => { el.classList.remove('on'); up?.(); }, s);
     };
     for (const b of this.hud.querySelectorAll('.b-fire')) press(b, () => { this.trigger = true; this.fresh = true; }, () => { this.trigger = false; });
-    press($('#b-ads'), () => this.setAds(!this.ads)); press($('#b-rel'), () => this.reload()); press($('#b-sw'), () => this.swap());
+    press($('#b-ads'), () => this.setAds(this.settings.aimHold ? true : !this.ads), () => { if (this.settings.aimHold) this.setAds(false); }); press($('#b-rel'), () => this.reload()); press($('#b-sw'), () => this.swap());
     $('#b-pause').addEventListener('click', () => this.onMenu(), s);
     addEventListener('keydown', e => {
       if (e.repeat) return;
@@ -47,6 +48,7 @@ export class Game {
     this.vm.setWeapon(id, this.loadout.custom?.[id] || {}, { instant }); this.ammo = null; this.busy = this.now + (instant ? 0 : this.w.switchTime || .6);
     $('#wname').textContent = this.w.name; this.setAds(false);
   }
+  zoomFor() { return clamp(78 / (this.w.adsFov || 46), 1.5, 4); }
   setAds(on) { this.ads = on; this.vm.setADS(on); $('#b-ads').classList.toggle('act', on); this.hud.classList.toggle('ads', on); }
   reload() { const m = this.me; if (m?.alive && !m.reload && m.ammo < this.w.mag && m.reserve !== 0) this.send({ t: 'reload' }); }
   swap() { if (!this.me?.alive || this.now < this.busy) return; this.slot ^= 1; this.send({ t: 'switch', slot: this.slot }); this.audio.ui?.('switch'); this.setWeapon(this.slot ? this.loadout.secondary : this.loadout.primary); }
@@ -140,6 +142,10 @@ export class Game {
     if ((this.poseT += dt) > 1 / 15) { this.poseT = 0; this.send({ t: 'pose', p: this.pose.p, q: this.pose.q }, false); }
     if (this.last) { this.interp(dt); if (this.trigger) this.tryFire(); }
     const rc = (this.w.recoil?.recover || 8) * dt; if (this.now - this.lastShot > .07) { this.rec.p *= Math.max(0, 1 - rc); this.rec.y *= Math.max(0, 1 - rc); }
+    // aproximação: segue a subida da arma até a mira; lunetas fortes trocam a arma pela ocular
+    const Z = this.zoomFor(), k = this.vm.adsAmount || 0, e = k * k * (3 - 2 * k), z = 1 + (Z - 1) * e, L = this.zoom.lens, sc = Z >= 2 && e > .82 && !L, hide = sc || (L && e > .7);
+    if (this.scoped !== sc) { this.scoped = sc; this.hud.classList.toggle('scope', sc); }
+    if (this.gunHid !== hide) { this.gunHid = hide; this.vm.object.visible = !hide; } this.zoom.set(z);
     this.vm.update(dt, { moveSpeed: Math.min(2, this.speed), angVel: this.ang }); this.fx.update(dt); this.audio.setListener(this.pose.p, this.pose.q);
     this.hudFrame(dt);
   }
@@ -234,8 +240,8 @@ export class Game {
   xp(e) { const d = document.createElement('div'); d.textContent = `+${e.amount} ${XPW[e.why] || ''}`; $('#xp').append(d); setTimeout(() => d.remove(), 1500); }
   feed(e) { const d = document.createElement('div'); d.textContent = `${this.names[e.by] || 'Operador'}  ▸  ${this.names[e.target] || 'Inimigo'}${e.head ? '  (cabeça)' : ''}`; if (e.by === this.myId) d.className = 'me'; const f = $('#feed'); f.append(d); if (f.children.length > 4) f.firstChild.remove(); setTimeout(() => d.remove(), 4500); }
   dispose() {
-    this.ac.abort(); this.marks.dispose(); for (const r of this.bots.values()) r.s.dispose(); this.bots.clear(); this.root.removeFromParent(); this.arcs.forEach(a => a.el.remove());
-    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads');
+    this.ac.abort(); this.marks.dispose(); this.zoom.dispose(); this.vm.object.visible = true; for (const r of this.bots.values()) r.s.dispose(); this.bots.clear(); this.root.removeFromParent(); this.arcs.forEach(a => a.el.remove());
+    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads', 'scope');
   }
 }
 const NUL = { object: new THREE.Group(), update() { }, dispose() { }, setLOD() { }, hit() { }, die() { }, fire() { }, dead: true };

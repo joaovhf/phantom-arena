@@ -19,10 +19,10 @@ if(q.w){await loadWeaponAssets();const g=createWeaponMesh(q.w,q,{lod:+q.lod||0})
  const vm=await createViewModel({log:!!q.log});cam.add(vm.object);await vm.setWeapon(q.vm,q,{instant:true});if(q.glove)vm.setGloves(q.glove,{watch:!!q.watch});if(q.uni)vm.setUniform(q.uni);
  const root=new T.Group();s.add(root);const fx=createFX(root,cam);
  r.render(s,cam);if(+q.ads)vm.setADS(true);for(let i=0;i<60;i++)vm.update(1/60,{moveSpeed:0,angVel:[0,0,0]});
- if(q.act=='fire'){vm.fire();const p=vm.getMuzzleWorld(new T.Vector3());vm.update(1/60,{});s.updateMatrixWorld(true);fx.muzzleFlash(vm.object,q.vm,vm.getMuzzleWorld(new T.Vector3()));fx.update(.008)}
+ if(q.act=='fire'){vm.fire();const p=vm.getMuzzleWorld(new T.Vector3());vm.update(1/60,{});s.updateMatrixWorld(true);const e=new T.Quaternion(),ep=vm.getEjectorWorld(new T.Vector3(),e);fx.muzzleFlash(vm.getMuzzleWorld(new T.Vector3()),q.vm,{self:true});fx.shell(ep,e,q.vm);fx.update(.008);for(let i=0;i<3;i++){vm.update(1/60,{});}fx.update(.02)}
  if(q.act=='reload'){vm.reload(2);const n=Math.round(120*(+q.t||.4));for(let i=0;i<n;i++)vm.update(1/60,{})}
- if(q.act=='fx'){fx.impact([.4,1.4,-4.9],[0,0,1],'wall');fx.bodyHit([0,1.2,-3.8]);fx.tracer([.1,1.4,-1],[.4,1.4,-4.9]);fx.shell([.2,1.5,-.6],[0,0,0,1]);for(let i=0;i<4;i++)fx.update(.016)}
- if(q.eye){const c2=new T.PerspectiveCamera(30,W/H,.02,60);const g=vm.weapon.getWorldPosition(new T.Vector3());c2.position.copy(g).add(new T.Vector3(...q.eye.split(',').map(Number)));c2.lookAt(g.add(new T.Vector3(...(q.at||'0,.02,-.1').split(',').map(Number))));r.render(s,c2)}else r.render(s,cam);window.vm=vm;window.info=[JSON.stringify(q)+' calls '+r.info.render.calls+' tris '+r.info.render.triangles];}
+ if(q.act=='fx'){vm.object.visible=false;cam.position.set(.9,1.5,-4.1);cam.updateMatrixWorld();fx.impact([.65,1.55,-4.9],[0,0,1],'wall');for(let i=0;i<60;i++)fx.update(.016);fx.impact([.9,1.45,-4.9],[0,0,1],'wall');fx.impact([1.15,1.6,-4.9],[0,0,1],'mesa');fx.bodyHit([.5,1.4,-4.6]);fx.tracer([-.6,1.3,-3.4],[1.4,1.75,-4.9]);fx.shell([-.3,1.5,-3.9],[0,0,0,1],'assault');fx.shell([-.2,1.5,-3.8],[0,0,0,1],'shotgun');fx.muzzleFlash([1.5,1.5,-4.8],'assault');for(let i=0;i<5;i++)fx.update(.016);fx.muzzleFlash([1.5,1.5,-4.8],'assault');fx.update(.004)}
+ if(q.eye){const c2=new T.PerspectiveCamera(30,W/H,.02,60);const g=vm.weapon.getWorldPosition(new T.Vector3());c2.position.copy(g).add(new T.Vector3(...q.eye.split(',').map(Number)));c2.lookAt(g.add(new T.Vector3(...(q.at||'0,.02,-.1').split(',').map(Number))));r.render(s,c2)}else r.render(s,cam);window.vm=vm;window.info=[JSON.stringify(q)+' solve '+(vm.solveMs|0)+'ms'+' calls '+r.info.render.calls+' tris '+r.info.render.triangles];}
 }catch(e){console.error(e.stack||e)}
 window.done=1;
 </script>

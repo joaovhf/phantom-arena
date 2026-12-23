@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { loadWeaponAssets, createWeaponMesh, heightToNormal, noiseTile } from './weapons3d.js';
+import { loadWeaponAssets, createWeaponMesh, heightToNormal, noiseTile, NEAR } from './weapons3d.js';
 
 const HB = new URL('../../assets/hands/', import.meta.url).href;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, ss = THREE.MathUtils.smoothstep, X = V(1, 0, 0), Y = V(0, 1, 0);
@@ -50,7 +50,7 @@ function gloveMat() {
         vec3 c=mix(cP,b0,back*(1.-tipP));c=mix(c,cT,seam*.75);
         float cre=0.;cre+=1.-smoothstep(.0,.022,abs(vF.g-.52));cre+=1.-smoothstep(.0,.016,abs(vF.g-.715));cre*=back;
         c*=1.-cre*.30;c*=.86+.30*nz;c*=mix(.74,1.,smoothstep(.0,.35,1.-abs(vF.b*2.-1.)*fin));
-        vec3 sk=mix(vec3(.33,.185,.128),vec3(.29,.150,.098),smoothstep(.3,.6,vF.r))*(.92+.16*nz);sk*=1.-cre*.18;sk=mix(sk,sk*vec3(1.08,.88,.84),smoothstep(.8,.9,vF.g));
+        vec3 sk=mix(vec3(.27,.158,.108),vec3(.235,.128,.084),smoothstep(.3,.6,vF.r))*(.92+.16*nz);sk*=1.-cre*.18;sk=mix(sk,sk*vec3(1.08,.88,.84),smoothstep(.8,.9,vF.g));
         c=mix(c,sk,skin);c=mix(c,cT,edge);diffuseColor.rgb=c;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(uR.y,uR.x,back*(1.-tipP)),.52,skin)+.10*(nz-.5);')
       .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, `vec3 nW=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nL=texture2D(tL,vNormalMapUv*.8).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.5).xyz*2.-1.;
@@ -103,8 +103,8 @@ class Hand {
   }
   _cuff() {
     const s = this.sg, w = this.b.wrist, add = (m) => { this.o.add(m); m.updateMatrixWorld(true); w.attach(m); m.frustumCulled = false; return m; }, cx = .0368 * s, cz = .0098;
-    const ys = [.050, .036, .0335, .034, .037, .041, .046, .052, .058, .060, .0605, .0755, .076, .078, .084, .090, .096, .100, .098];
-    const g = tubeGeo(ys, 40, (y, a, j) => { const k = ss(y, .034, .062), end = Math.max(0, j - 15) * .0042, strap = y >= .0603 && y <= .0758 ? .0016 : 0, rx = .0262 - .0035 * k + (j < 2 ? -.004 : 0) - end, rz = .0375 - .0042 * k + (j < 2 ? -.004 : 0) - end, f = (strap ? 0 : .0009 * Math.sin(y * 420 + 2 * Math.sin(a * 2)) * k); return { x: Math.cos(a) * (rx + strap + f), z: Math.sin(a) * (rz + strap + f), y, ao: j < 2 ? .35 : strap ? .8 : .95, trim: strap ? .8 : j < 6 ? .55 : 0 }; });
+    const ys = [.050, .036, .0335, .034, .037, .041, .046, .052, .058, .060, .0605, .0755, .076, .078, .084, .090, .096, .100, .1005];
+    const g = tubeGeo(ys, 40, (y, a, j) => { const k = ss(y, .034, .062), end = j === 18 ? .0225 : j === 17 ? .009 : Math.max(0, j - 15) * .004, strap = y >= .0603 && y <= .0758 ? .0016 : 0, rx = .0262 - .0035 * k + (j < 2 ? -.004 : 0) - end, rz = .0375 - .0042 * k + (j < 2 ? -.004 : 0) - end * (j === 18 ? 1.45 : 1), f = (strap ? 0 : .0009 * Math.sin(y * 420 + 2 * Math.sin(a * 2)) * k); return { x: Math.cos(a) * (rx + strap + f), z: Math.sin(a) * (rz + strap + f), y, ao: j < 2 ? .35 : strap ? .8 : .95, trim: strap ? .8 : j < 6 ? .55 : 0 }; });
     this.cuffM = clothMat(); this.cuffM.roughness = .85; this.cuff = add(Object.assign(new THREE.Mesh(g, this.cuffM), {})); w.worldToLocal(this.cuff.position.set(cx, 0, cz)); // reposition in rest pose
     this.cuff.removeFromParent(); this.cuff.position.set(cx, 0, cz); this.cuff.quaternion.identity(); this.cuff.scale.setScalar(1); this.o.add(this.cuff); this.cuff.updateMatrixWorld(true); w.attach(this.cuff);
     // hard knuckle guard + finger plates (rubberised composite)
@@ -129,10 +129,10 @@ class Hand {
   curl(k, shapes, max = [1.5, 1.75, 1.15], start = 0, splay = 0) { // close joint by joint until the glove touches the surface
     const r = RAD[k]; for (let j = 0; j < 3; j++) { let a = j ? .05 : start; for (; a < max[j]; a += .035) { this.flex(k, j, a, j ? 0 : splay); this.b[CH[k][0]].updateMatrixWorld(true); const P = this.pts(k); let hit = false; for (let t = .35; t <= 1.01 && !hit; t += .325) hit = sdf(V().lerpVectors(P[j], P[j + 1], t), shapes) < r * .93; if (hit) break; } this.flex(k, j, Math.max(0, a - .02), j ? 0 : splay); this.b[CH[k][0]].updateMatrixWorld(true); }
   }
-  reach(k, target, shapes, { a = [0, 1.4], b = [0, 1.6], side = [-.25, .25], c = .55, pen = 1, pad = .55, inward = 0 } = {}) { // brute-force 3-DOF IK with collision penalty
-    let best = 1e9, B = null; const n = 9; const T = V(...target); let ra = a, rb = b, rs = side;
-    for (let pass = 0; pass < 2; pass++) { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let s = 0; s < 5; s++) { const A = ra[0] + (ra[1] - ra[0]) * i / (n - 1), Bb = rb[0] + (rb[1] - rb[0]) * j / (n - 1), S = rs[0] + (rs[1] - rs[0]) * s / 4; this.flex(k, 0, A, S); this.flex(k, 1, Bb); this.flex(k, 2, Bb * c); this.b[CH[k][0]].updateMatrixWorld(true); const P = this.pts(k), q = V().lerpVectors(P[2], P[3], pad); let e = q.distanceTo(T); if (inward) e += Math.max(0, P[3].x + .006) * inward; e += .0015 * Math.abs(S) + .001 * Bb; for (const [u, v] of [[0, 1], [1, 2], [2, 3]]) for (const t of [.5, 1]) { const d = sdf(V().lerpVectors(P[u], P[v], t), shapes) - RAD[k] * .9; if (d < 0) e -= d * pen; } if (e < best) { best = e; B = [A, Bb, S]; } }
-      const w = (r, x) => { const h = (r[1] - r[0]) / 7; return [x - h, x + h]; }; ra = w(ra, B[0]); rb = w(rb, B[1]); rs = w(rs, B[2]); }
+  reach(k, target, shapes, { a = [0, 1.4], b = [0, 1.6], side = [-.25, .25], c = .55, pen = 1, pad = .55, inward = 0, tx = null } = {}) { // brute-force 3-DOF IK with collision penalty
+    let best = 1e9, B = null; const n = 8; const T = V(...target); let ra = a, rb = b, rs = side;
+    for (let pass = 0; pass < 3; pass++) { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let s = 0; s < 7; s++) { const A = ra[0] + (ra[1] - ra[0]) * i / (n - 1), Bb = rb[0] + (rb[1] - rb[0]) * j / (n - 1), S = rs[0] + (rs[1] - rs[0]) * s / 6; this.flex(k, 0, A, S); this.flex(k, 1, Bb); this.flex(k, 2, Bb * c); this.b[CH[k][0]].updateMatrixWorld(true); const P = this.pts(k), q = V().lerpVectors(P[2], P[3], pad); let e = q.distanceTo(T); if (inward) e += Math.max(0, P[3].x + .006) * inward; if (tx !== null) e += Math.abs(P[3].x - tx) * .6; e += .0015 * Math.abs(S) + .001 * Bb; for (const [u, v] of [[0, 1], [1, 2], [2, 3]]) for (const t of [.5, 1]) { const d = sdf(V().lerpVectors(P[u], P[v], t), shapes) - RAD[k] * .9; if (d < 0) e -= d * pen; } if (e < best) { best = e; B = [A, Bb, S]; } }
+      const w = (r, x) => { const h = (r[1] - r[0]) / 6; return [x - h, x + h]; }; ra = w(ra, B[0]); rb = w(rb, B[1]); rs = w(rs, B[2]); }
     this.flex(k, 0, B[0], B[2]); this.flex(k, 1, B[1]); this.flex(k, 2, B[1] * c); this.b[CH[k][0]].updateMatrixWorld(true); this.err = best; this.dbg = [k, best.toFixed(4), B.map((x) => x.toFixed(2)).join(), this.pts(k).map((q) => q.toArray().map((x) => (x * 1000).toFixed(0)).join()).join(' | ')].join(' ; '); if (Hand.log) console.log(this.side, this.dbg, 'T', target.join()); return B;
   }
   save() { const q = {}; for (const k in CH) for (const n of CH[k]) q[n] = this.b[n].quaternion.clone(); return { p: this.o.position.clone(), q: this.o.quaternion.clone(), b: q }; }
@@ -147,7 +147,9 @@ const RAKE = 24 * Math.PI / 180;
 const HOLD = {
   assault: { z: -.285, y: .078, h: .0225 }, carbine: { z: -.235, y: .078, h: .0215 }, smg: { z: -.205, y: .072, h: .0225 }, sniper: { z: -.225, y: .068, h: .024, d: .024 }, shotgun: { z: -.335, y: .0475, h: .0225 }, lmg: { z: -.255, y: .053, h: .026, d: .024 },
 };
-const HIP = { pistol: [.082, -.128, -.40], assault: [.098, -.158, -.33], carbine: [.098, -.158, -.32], smg: [.095, -.152, -.33], sniper: [.105, -.160, -.31], shotgun: [.102, -.156, -.33], lmg: [.112, -.168, -.33] };
+// aiming: [plane behind the receiver where the stock is cut, centre height, half width, half height of the dark end cap]
+const CUT = { assault: [.079, .074, .0186, .0186], carbine: [.079, .074, .0186, .0186], smg: [.060, .067, .0165, .024], shotgun: [.084, .070, .0186, .0186], lmg: [.084, .066, .021, .024], sniper: [.112, .056, .016, .02] };
+const HIP = { pistol: [.080, -.118, -.345], assault: [.098, -.158, -.33], carbine: [.098, -.158, -.32], smg: [.095, -.152, -.33], sniper: [.105, -.160, -.31], shotgun: [.102, -.156, -.33], lmg: [.112, -.168, -.33] };
 
 export async function createViewModel(opts = {}) {
   Hand.log = !!opts.log;
@@ -155,8 +157,9 @@ export async function createViewModel(opts = {}) {
   const object = new THREE.Group(); object.name = 'viewmodel'; const rig = new THREE.Group(); object.add(rig);
   const R = new Hand(gr.scene, 'right'), L = new Hand(gl2.scene, 'left'); rig.add(R.o, L.o);
   const cloth = clothMat(), slv = {}; for (const h of [R, L]) { const m = new THREE.Mesh(sleeveGeo(h.sg), cloth); m.frustumCulled = false; object.add(m); slv[h.side] = m; }
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: .75, metalness: .3 })); cap.visible = false; rig.add(cap);
   // sniper / 4x scope picture
-  const scope = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { a: { value: 1 }, o: { value: 0 }, sh: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=vec4(position.xy,-.99,1.);}', fragmentShader: `varying vec2 v;uniform float a,o;uniform vec2 sh;void main(){vec2 p=v*vec2(a,1.);float r=length(p),R=.86;float w=fwidth(r);float out1=smoothstep(R-w,R+w,r);float sd=smoothstep(R*.62,R*1.02,length(p-sh));
+  const scope = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { a: { value: 1 }, o: { value: 0 }, sh: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=vec4(position.xy,-.99,1.);}', fragmentShader: `varying vec2 v;uniform float a,o;uniform vec2 sh;void main(){vec2 p=v*vec2(a,1.);float r=length(p),R=.86;float w=fwidth(r);float out1=smoothstep(R-w,R+w,r);float sd=smoothstep(R*.80,R*1.03,length(p-sh));
     float px=w*.75;float x=abs(p.x),y=abs(p.y);float thin=1.-smoothstep(px,px*2.,min(x,y));float thick=(1.-smoothstep(.006,.006+px,min(x,y)))*step(.40,max(x,y));float tick=0.;float k=max(x,y);float m=abs(fract(k/.08+.5)-.5)*.08;tick=(1.-smoothstep(px,px*2.,m))*step(min(x,y),.012)*step(k,.39)*step(.03,k);float ret=clamp(max(max(thin,thick),tick),0.,1.)*(1.-out1);
     float ring=smoothstep(R,R+.012,r)*(1.-smoothstep(R+.03,R+.05,r));vec3 c=vec3(.004)+ring*.022;float al=max(max(out1,sd*.92),ret*.92);gl_FragColor=vec4(c,al*o);}` })); scope.frustumCulled = false; scope.renderOrder = 95; scope.visible = false; object.add(scope);
 
@@ -167,12 +170,12 @@ export async function createViewModel(opts = {}) {
 
   function solve() { // all contact poses for the current weapon
     const k = key; if (cache[k]) return cache[k]; const parts = [R.o, L.o]; parts.forEach((o) => o.removeFromParent()); const pist = id === 'pistol', P = {}, tilt = pist ? .33 : RAKE, ca = Math.cos(tilt), sa = Math.sin(tilt);
-    const grip = pist ? shape([0, -.012, .003], [.0150, .055, .0255], .013, tilt) : shape([0, -.010, .003], [.0156, .050, .0232], .013, tilt), recv = pist ? shape([0, .052, -.045], [.0128, .0225, .095], .004) : shape([0, id === 'lmg' ? .075 : .066, -.04], [id === 'lmg' ? .021 : .0155, .028, .11], .004);
+    const grip = pist ? shape([0, -.012, .003], [.0150, .055, .0255], .013, tilt) : shape([0, -.010, .003], [.0156, .050, .0232], .013, tilt), recv = pist ? shape([0, .060, -.045], [.0128, .0150, .095], .004) : shape([0, id === 'lmg' ? .075 : .066, -.04], [id === 'lmg' ? .021 : .0155, .028, .11], .004);
     // right hand: web high on the backstrap, palm on the right-rear of the grip
-    R.reset(); R.place([.50, -sa * .86, -ca * .86], [-.86, -.04, -.50], [.0135, .006, -.004], pist ? [.0105, .017, .0205] : [.0105, .016, .0180]);
+    R.reset(); R.place([.36, -sa * .92, -ca * .92], [-.92, -.04, -.36], [.0135, .006, -.004], pist ? [.0125, .011, .0185] : [.0125, .019, .0170]);
     for (const [q, s] of [['m', 0], ['r', 0], ['p', 0]]) R.curl(q, [grip], [1.6, 1.8, 1.2], .1, s);
-    R.reach('i', pist ? [.001, .018, -.0565] : [.001, .026, -.0375], [grip], { a: [0, 1.2], b: [.1, 1.5], c: .6, pen: 1.2, inward: .7, side: [-.35, .35] });
-    R.reach('t', pist ? [-.0215, .036, -.028] : [-.0225, .030, -.022], [grip, recv], { a: [-.5, .9], b: [-.2, .9], side: [-.9, .9], c: .8, pen: 2 }); P.right = R.save();
+    R.reach('i', pist ? [.001, .018, -.0565] : [.001, .026, -.0375], [grip], { a: [0, 1.2], b: [.1, 1.5], c: .6, pen: 1.2, inward: .7, side: [-.7, .7] });
+    R.reach('t', pist ? [-.0245, .036, -.028] : [-.0255, .028, -.020], [grip, recv], { a: [-1, 1], b: [-.4, 1.4], side: [-1.3, 1.3], c: 1, pen: 1.2, tx: -.022 }); P.right = R.save();
     const H = HOLD[id];
     L.reset();
     if (pist) { const g2 = shape([.001, -.018, -.006], [.0275, .034, .0405], .017, tilt); L.place([.42, -.46, -.78], [.90, .30, .28], [.0150, .000, -.002], [-.0190, -.006, .006]); for (const q of ['i', 'm', 'r', 'p']) L.curl(q, [g2], [1.5, 1.6, 1], .05); L.reach('t', [-.0245, .040, -.052], [grip, recv, g2], { a: [-.6, .8], b: [-.3, .7], side: [-.9, .9], c: .5, pen: 1.5 }); } else if (ud.gripNode && /vert|stub/.test(ud.gripKind)) {
@@ -191,7 +194,7 @@ export async function createViewModel(opts = {}) {
   const apply = (H, a, b, k, off) => { H.o.position.copy(a.p); H.o.quaternion.copy(a.q); if (b && k > 0) { H.o.position.lerp(b.p, k); H.o.quaternion.slerp(b.q, k); } if (off) H.o.position.add(off); for (const n in a.b) { H.b[n].quaternion.copy(a.b[n]); if (b && k > 0) H.b[n].quaternion.slerp(b.b[n], k); } };
   function mount(wid, c) {
     if (gun) rig.remove(gun); id = wid; custom = c || {}; gun = createWeaponMesh(id, custom); ud = gun.userData; prep(gun); rig.add(gun); key = [id, custom.grip || '', custom.mag || ''].join(); rig.position.set(0, 0, 0); rig.quaternion.identity(); gun.updateMatrixWorld(true);
-    const par = gun.parent; par.remove(gun); gun.updateMatrixWorld(true); poses = solve(); par.add(gun); rl = null; fireT = 9; if (env) applyEnv();
+    const par = gun.parent; par.remove(gun); gun.updateMatrixWorld(true); const t0 = performance.now(); poses = solve(); api.solveMs = performance.now() - t0; par.add(gun); rl = null; fireT = 9; if (env) applyEnv();
   }
   function applyEnv() { object.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMap = env; }); }
   const nodeOff = (n, x, y, z) => { const o = ud.nodes?.[n]; if (o) { const h = o.userData.home; o.position.set(h.x + x, h.y + y, h.z + z); } };
@@ -202,7 +205,7 @@ export async function createViewModel(opts = {}) {
     setWeapon(wid, c, { instant } = {}) { if (instant || !gun) { mount(wid, c); swT = instant ? 9 : 0; } else { pending = [wid, c]; swT = 0; } swDur = .5; adsOn = false; },
     setGloves(g, { watch } = {}) {
       g = GALIAS[g] || g; const d = GLOVES.find((x) => x.id === g) || GLOVES[0]; gloveId = d.id; for (const h of [R, L]) { const u = h.mat.userData.u; u.cB.value.set(...d.back); u.cP.value.set(...d.palm); u.cT.value.set(...d.trim); u.uR.value.set(d.rough, d.palmRough, d.tip ?? 9, d.leather || 0); u.uCam.value = d.camo || 0; h.cuff.visible = d.id !== 'none'; h.cuffM.userData.u.uC.value.set(...d.back); h.cuffM.userData.u.uCam.value = d.camo || 0; h.plates.forEach((p) => (p.visible = !!d.plates)); }
-      if (watch !== undefined) L.watch.visible = !!watch;
+      if (watch !== undefined) L.watch.visible = !!watch; L.watch.scale.setScalar(d.id === 'none' ? .84 : 1);
     },
     setUniform(u) { u = String(u || 'olive').toLowerCase(); cloth.userData.u.uC.value.set(...(UNI[u] || UNI[Object.keys(UNI).find((k) => u.includes(k))] || UNI.olive)); cloth.userData.u.uCam.value = /camo/.test(u) ? 1 : 0; },
     fire(rc) { const p = clamp(typeof rc === 'number' ? rc : (rc?.pitch ?? 1) * (rc?.pitch < .2 ? 57 : 1), .25, 4), k = { pistol: 1.15, smg: .6, carbine: .8, assault: .85, lmg: .9, sniper: 1.9, shotgun: 2 }[id] * (.75 + .25 * Math.min(2, p)) * (1 - .45 * ads); sp.vz += 1.25 * k; sp.vp += (id === 'pistol' ? 2.3 : 1.15) * k; sp.vy += (Math.random() - .5) * .7 * k; sp.vr += (Math.random() - .5) * 1.5 * k; fireT = 0; },
@@ -222,8 +225,8 @@ export async function createViewModel(opts = {}) {
       const n = Math.ceil(dt / .008), h = dt / n; for (let i = 0; i < n; i++) for (const [x, v, k, c] of [['z', 'vz', 420, 30], ['p', 'vp', 300, 24], ['y', 'vy', 260, 24], ['r', 'vr', 260, 22]]) { sp[v] += (-k * sp[x] - c * sp[v]) * h; sp[x] += sp[v] * h; }
       const w = angVel ? (Array.isArray(angVel) ? angVel : [angVel.x, angVel.y, angVel.z]) : [0, 0, 0]; T1.set(clamp(w[0] || 0, -4, 4), clamp(w[1] || 0, -4, 4), clamp(w[2] || 0, -4, 4)).multiplyScalar(-.018 * (1 - .7 * e)); swv.addScaledVector(T2.subVectors(T1, sway), dt * 90).multiplyScalar(Math.exp(-dt * 13)); sway.addScaledVector(swv, dt);
       bob += dt * (3.2 + moveSpeed * 4.2); const mv = Math.min(1, moveSpeed) * (1 - .85 * e), br = 1 - .8 * e;
-      const cam = object.parent, pe = cam?.isCamera ? cam.projectionMatrix.elements : null, f = pe ? pe[5] : 2.14, fk = clamp(f / 2.14, .6, 2.6), aspect = pe ? pe[5] / pe[0] : 2; // 2.14 = 50 deg
-      const H = HIP[id], S = ud.sight, xk = clamp(aspect / 2, .45, 1.05), ed = id === 'pistol' ? .40 : ud.optic === 'iron' ? .215 : .20;
+      const cam = object.parent, pe = cam?.isCamera ? cam.projectionMatrix.elements : null, f = pe ? pe[5] / (cam.userData.zoom || 1) : 2.14, fk = clamp(f / 2.14, .6, 2.6), aspect = pe ? pe[5] / pe[0] : 2; // 2.14 = 50 deg
+      const H = HIP[id], S = ud.sight, xk = clamp(aspect / 2, .45, 1.05), ed = id === 'pistol' ? .34 : ud.optic === 'iron' ? .215 : .20;
       T1.set(H[0] * xk, H[1], H[2] * fk); T2.set(-S.x, -S.y, -S.z - ed * fk); rig.position.lerpVectors(T1, T2, e);
       const hy = (id === 'pistol' ? .035 : .055) * (1 - e); let rx = .012 * (1 - e), ry = hy, rz = -.035 * (1 - e);
       rig.position.x += Math.sin(bob) * .0045 * mv + Math.sin(time * .9) * .0009 * br; rig.position.y += -Math.abs(Math.cos(bob)) * .005 * mv + Math.sin(time * 1.55) * .0016 * br; rx += Math.sin(time * 1.55 + .8) * .0028 * br;
@@ -250,10 +253,11 @@ export async function createViewModel(opts = {}) {
       rig.quaternion.setFromEuler(E1.set(rx, ry, rz)); // rotate about the shoulder pocket rather than the grip
       if (ud.meta.pump && !rl) lo = V(0, 0, sl * tv); else if (ud.meta.pump && rl && rl.t / rl.d > .81) lo = V(0, 0, sl * tv);
       if (poses.right) { apply(R, poses.right, null, 0, ro); apply(L, lp[0], lp[1], lp[2], lo); if (ro && ro.lengthSq() > 1e-6) R.o.rotateY(-.5 * Math.min(1, ro.y / .04)); const pull = Math.max(0, 1 - Math.abs(fireT - .02) / .07); R.b[CH.i[1]].quaternion.multiply(Q1.setFromAxisAngle(X, R.fs.i * .16 * pull)); if (rl) R.b[CH.i[0]].quaternion.slerp(R.rest[CH.i[0]], .35); if (ud.nodes.trigger) ud.nodes.trigger.position.z = .003 * pull; }
+      const cut = CUT[id]; cap.visible = false; NEAR.value = .03; if (cut && e > .02) { const d = -(rig.position.z + cut[0]); NEAR.value = Math.max(.03, d * ss(e, .02, .7)); if (e > .7) { cap.visible = true; cap.position.set(0, cut[1], cut[0] - .001); cap.scale.set(cut[2], cut[3], 1); } }
       // scope picture replaces the tube when the eye is behind the ocular
       const sc = ud.optic === 'scope' && e > .9; scope.visible = sc; rig.visible = !sc; slv.left.visible = slv.right.visible = !sc; if (sc) { const u = scope.material.uniforms; u.a.value = aspect; u.o.value = ss(e, .9, .985); u.sh.value.set(-sp.y * 2 - sway.y * 3, -sp.p * 2.5 - sway.x * 3 - sp.z * 2); }
       // sleeves: rigid from wrist to an elbow anchored on the body
-      rig.updateMatrix(); for (const hd of [R, L]) { const s = slv[hd.side], sg = hd.sg; hd.o.updateMatrix(); M1.multiplyMatrices(rig.matrix, hd.o.matrix); const wp = T1.copy(hd.wristP).applyMatrix4(M1); s.position.copy(wp); const el = sg > 0 ? T2.set((id === 'pistol' ? .23 : .30) - .05 * e, -.44 - low * .2, id === 'pistol' ? -.08 : -.04) : T2.set(-.16 + .03 * e, -.40 - low * .2, -.02); const y = el.sub(wp).normalize(), hy2 = V(0, 1, 0).transformDirection(M1); y.lerp(hy2, .62).normalize(); const z = V(0, 0, 1).transformDirection(M1); z.addScaledVector(y, -z.dot(y)).normalize(); const x = V().crossVectors(y, z); s.quaternion.setFromRotationMatrix(M1.makeBasis(x, y, z)); s.position.addScaledVector(y, -.004); }
+      rig.updateMatrix(); for (const hd of [R, L]) { const s = slv[hd.side], sg = hd.sg; hd.o.updateMatrix(); M1.multiplyMatrices(rig.matrix, hd.o.matrix); const wp = T1.copy(hd.wristP).applyMatrix4(M1); s.position.copy(wp); const el = sg > 0 ? T2.set((id === 'pistol' ? .20 : .30) - .05 * e, (id === 'pistol' ? -.56 : -.44) - low * .2, id === 'pistol' ? -.10 : -.04) : T2.set(-.16 + .03 * e, (id === 'pistol' ? -.54 : -.40) - low * .2, id === 'pistol' ? -.10 : -.02); const y = el.sub(wp).normalize(), hy2 = V(0, 1, 0).transformDirection(M1); y.lerp(hy2, .60).normalize(); const z = V(0, 0, 1).transformDirection(M1); z.addScaledVector(y, -z.dot(y)).normalize(); const x = V().crossVectors(y, z); s.quaternion.setFromRotationMatrix(M1.makeBasis(x, y, z)); s.position.addScaledVector(y, -.004); }
     },
   };
   const k01 = (x) => seg(x, .58, .68) * (1 - seg(x, .80, .90));

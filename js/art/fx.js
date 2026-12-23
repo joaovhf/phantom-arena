@@ -10,9 +10,9 @@ const flashTex = () => tex(128, (g, n) => { // irregular gas burst: soft core wi
 });
 const smokeTex = () => tex(128, (g, n) => { for (let i = 0; i < 34; i++) { const a = Math.random() * 6.3, r = Math.random() ** .7 * n * .27; blob(g, n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r, rnd(.09, .2) * n, '255,255,255', .16); } });
 const holeTex = (wood) => tex(128, (g, n) => {
-  const c = n / 2, pale = wood ? '150,112,74' : '205,198,186';
+  const c = n / 2, pale = wood ? '140,116,88' : '205,198,186';
   for (let i = 0; i < 46; i++) { const a = Math.random() * 6.3, r = Math.abs(rnd(-1, 1) * rnd(.4, 1)) * n * .30; blob(g, c + Math.cos(a) * r, c + Math.sin(a) * r, rnd(3, 9), pale, .34); }
-  g.fillStyle = `rgba(${wood ? '88,60,36' : '150,144,134'},.9)`; g.beginPath(); for (let i = 0; i <= 18; i++) { const a = i / 18 * 6.283, r = n * rnd(.12, .19); g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r); } g.fill();
+  g.fillStyle = `rgba(${wood ? '74,58,42' : '150,144,134'},.9)`; g.beginPath(); for (let i = 0; i <= 18; i++) { const a = i / 18 * 6.283, r = n * rnd(.12, .19); g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r); } g.fill();
   if (!wood) { g.strokeStyle = 'rgba(60,56,50,.5)'; for (let i = 0; i < 6; i++) { let a = Math.random() * 6.3, r = n * .12; g.lineWidth = rnd(.6, 1.5); g.beginPath(); g.moveTo(c + Math.cos(a) * r, c + Math.sin(a) * r); for (let j = 0; j < 4; j++) { a += rnd(-.25, .25); r += rnd(2, 8); g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r); } g.stroke(); } }
   blob(g, c, c, n * .13, '14,12,10', 1); blob(g, c, c, n * .09, '4,4,4', 1); blob(g, c, c, n * .075, '0,0,0', 1);
 });
@@ -40,8 +40,8 @@ export function createFX(root, camera) {
     /** o: Object3D or arena-local position; opt.self = own weapon (smaller, never occluded) */
     muzzleFlash(o, weaponId, opt = {}) {
       const p = local(o).clone(), big = { sniper: 1.35, shotgun: 1.45, lmg: 1.1, pistol: .7, smg: .75 }[weaponId] || 1, self = !!opt.self, f = flashes[fi++ % flashes.length], m = f.s.material;
-      m.map = fl[Math.random() * 4 | 0]; m.rotation = Math.random() * 6.3; m.opacity = f.o = self ? .85 : 1; m.depthTest = !self; f.s.renderOrder = self ? 60 : 5; f.s.position.copy(p); f.s.scale.setScalar(big * rnd(.8, 1.2) * (self ? .15 : .24)); f.t = 0; f.s.visible = true;
-      light.position.copy(p); light.intensity = q ? 1.6 * big : 0; lightT = .045; const dir = p.clone().sub(eye()).normalize();
+      m.map = fl[Math.random() * 4 | 0]; m.rotation = Math.random() * 6.3; m.opacity = f.o = self ? .85 : 1; m.depthTest = !self; f.s.renderOrder = self ? 60 : 5; f.s.position.copy(p); f.s.scale.setScalar(big * rnd(.8, 1.2) * (self ? .23 : .26)); f.t = 0; f.s.visible = true;
+      light.position.copy(p); light.intensity = q ? (self ? .22 : 1.5) * big : 0; lightT = .045; const dir = p.clone().sub(eye()).normalize();
       for (let i = 0; i < (self ? 1 : 2); i++) puff(p, (self ? B.copy(dir).multiplyScalar(.5) : B.set(rnd(-.2, .2), .1, rnd(-.2, .2))).add(C.set(rnd(-.08, .08), .12, rnd(-.08, .08))), .05 * big, .34 * big, rnd(.35, .7), 0xb9b6b0, self ? .10 : .2);
     },
     tracer(a, b) { const t = tr[di++ % tr.length]; t.a.copy(toV(a)); t.d.copy(toV(b)).sub(t.a); t.L = t.d.length(); if (t.L < .6) return; t.d.divideScalar(t.L); t.x = .2; t.on = t.first = true; },

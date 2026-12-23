@@ -15,7 +15,7 @@ const rid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toS
 const fresh = () => ({
   token: rid(), name: '', xp: 0, stats: { matches: 0, wins: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, shots: 0, hits: 0, bestWave: 0, bosses: 0, mp: 0, time: 0 }, history: [], ach: [],
   loadout: { primary: 'assault', secondary: 'pistol', custom: {}, gloves: 'black', watch: true, uniform: 'olive' },
-  settings: { volume: .8, quality: 'auto', height: 1.45, haptics: true, occDebug: false, tracking: 'auto' }, maps: [], safety: false,
+  settings: { volume: .8, quality: 'auto', height: 1.45, haptics: true, occDebug: false, aimHold: false, tracking: 'auto' }, maps: [], safety: false,
 });
 let p;
 try { const s = JSON.parse(localStorage.getItem(KEY)); const f = fresh(); p = s ? { ...f, ...s, stats: { ...f.stats, ...s.stats }, loadout: { ...f.loadout, ...s.loadout }, settings: { ...f.settings, ...s.settings } } : f; } catch { p = fresh(); }

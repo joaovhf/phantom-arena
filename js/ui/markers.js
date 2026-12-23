@@ -1,6 +1,7 @@
 // Identificação acima da cabeça: aliados e inimigos. Sprites 3D ancorados na cabeça.
 // Oclusão em duas camadas: teste de profundidade (oclusores mapeados e profundidade real) e linha de visão
-// até cabeça e tronco, com entrada e saída suaves. Nunca aparecem através de paredes conhecidas.
+// até cabeça, tronco e ombros, com entrada e saída suaves. O teste de profundidade só é usado com profundidade real:
+// sem ela, a verga de uma porta cortaria o nome de um inimigo que está à vista. Nunca aparecem através de paredes conhecidas.
 import * as THREE from 'three';
 const W = 384, H = 116, ALLY = '#a9bd8a', FOE = '#c4452f', INK = '#ece7d8';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -17,10 +18,10 @@ class Euro {
   }
 }
 class Marker {
-  constructor(root) {
+  constructor(root, depth) {
     this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H; this.g = this.c.getContext('2d');
     this.t = new THREE.CanvasTexture(this.c); this.t.colorSpace = THREE.SRGBColorSpace; this.t.generateMipmaps = false; this.t.minFilter = THREE.LinearFilter;
-    this.m = new THREE.SpriteMaterial({ map: this.t, transparent: true, opacity: 0, depthTest: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false });
+    this.m = new THREE.SpriteMaterial({ map: this.t, transparent: true, opacity: 0, depthTest: depth, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false });
     this.s = new THREE.Sprite(this.m); this.s.center.set(.5, 0); this.s.renderOrder = 20; this.s.visible = false; root.add(this.s);
     this.e = new Euro(); this.o = 0; this.seen = 0; this.hp = 1; this.key = '';
   }
@@ -46,13 +47,13 @@ class Marker {
   dispose() { this.s.removeFromParent(); this.t.dispose(); this.m.dispose(); }
 }
 export class Markers {
-  constructor({ root, world, camera }) { this.root = root; this.world = world; this.cam = camera; this.map = new Map(); this.n = 0; }
+  constructor({ root, world, camera, depth }) { this.depth = !!depth; this.root = root; this.world = world; this.cam = camera; this.map = new Map(); this.n = 0; }
   /** list: [{id,ally,name,tag,hp,head:[x,y,z] topo da cabeça na arena,chest:[..],off}]  eye: posição do jogador na arena */
   update(dt, eye, list) {
     dt = clamp(dt, .001, .1); this.n++;
     const P = this.cam.projectionMatrix.elements, live = new Set();
     list.forEach((d, i) => {
-      let m = this.map.get(d.id); if (!m) this.map.set(d.id, m = new Marker(this.root)); live.add(d.id);
+      let m = this.map.get(d.id); if (!m) this.map.set(d.id, m = new Marker(this.root, this.depth)); live.add(d.id);
       const dist = Math.hypot(d.head[0] - eye[0], d.head[1] - eye[1], d.head[2] - eye[2]);
       // visão até a cabeça OU o tronco; refeita a cada 3 quadros por personagem
       if (m.los === undefined || (this.n + i) % 3 === 0) {

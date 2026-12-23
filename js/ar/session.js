@@ -129,6 +129,13 @@ class BaseSession {
     const c = this.renderer.domElement; if (!c.style.position) Object.assign(c.style, { position: 'absolute', inset: '0' }); if (!c.style.zIndex) c.style.zIndex = '1';
     this.renderer.setClearColor(0, 0); this.scene.background = null;
   }
+  /** Magnifies camera feed and virtual scene together. Projection stays consistent with the scaled video. */
+  setZoom(z) {
+    if (z === (this.zoom || 1) && !this._zdirty) return; this.zoom = z; this._zdirty = false; const c = this.camera;
+    if (this._baseP) { c.projectionMatrix.copy(this._baseP); const e = c.projectionMatrix.elements; for (const i of [0, 4, 8, 1, 5, 9]) e[i] *= z; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); }
+    else { c.zoom = z; c.updateProjectionMatrix(); }
+    const f = this.kind === 'slam' ? this.feed : this.video; if (f) f.style.transform = z > 1.001 ? `scale(${z.toFixed(4)})` : '';
+  }
   // ---- queries -----------------------------------------------------------------------------------------------
   ray(ndc) {
     this.camera.updateMatrixWorld();
@@ -364,7 +371,7 @@ class SlamSession extends BaseSession {
         const jump = S._raw.n > 0 && Math.hypot(r.position.x - p.x, r.position.y - p.y, r.position.z - p.z) * S.trackingScale > 0.6;
         p.set(r.position.x, r.position.y, r.position.z); S._raw.n++; S._raw.t = performance.now();
         S.camera.quaternion.set(r.rotation.x, r.rotation.y, r.rotation.z, r.rotation.w); S.camera.position.copy(p).multiplyScalar(S.trackingScale);
-        if (r.intrinsics) { S.camera.projectionMatrix.fromArray(r.intrinsics); S.camera.projectionMatrixInverse.copy(S.camera.projectionMatrix).invert(); S.camera.fov = 2 * Math.atan(1 / r.intrinsics[5]) / DEG; }
+        if (r.intrinsics) { S.camera.projectionMatrix.fromArray(r.intrinsics); S.camera.projectionMatrixInverse.copy(S.camera.projectionMatrix).invert(); S.camera.fov = 2 * Math.atan(1 / r.intrinsics[5]) / DEG; (S._baseP ||= new THREE.Matrix4()).copy(S.camera.projectionMatrix); S._zdirty = (S.zoom || 1) !== 1; }
         if (jump) S._jump = performance.now();
         const init = /INITIALIZING/.test(r.trackingReason || '');
         if (S._hidden) return;
@@ -410,7 +417,7 @@ class GyroSession extends BaseSession {
       this._n++; this._lastEv = performance.now();
     });
     await this._openCamera();
-    this._under(this.video); this._fit((w, h) => { this.camera.fov = this._fovY(w, h); });
+    this._under(this.video); this._fit((w, h) => { this.camera.fov = this._fovY(w, h); this._zdirty = true; });
     this.video.addEventListener('resize', () => this._refit(), { signal: this._abort.signal });
     this.camera.position.copy(this._pos);
     const t0 = performance.now(); while (!this._n && performance.now() - t0 < (this.opts.sensorTimeout ?? 2500)) await new Promise((r) => setTimeout(r, 50));
