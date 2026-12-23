@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:#222}#v{position:fixed;inset:0}#o{position:fixed;inset:0;z-index:5;pointer-events:none}</style>
+<div id="v"></div><div id="o"></div>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import * as S from '../js/ar/session.js'; import * as C from '../js/ar/calibration.js'; import * as M from '../js/ar/mapper.js'; import * as O from '../js/ar/occlusion.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.getElementById('v').append(renderer.domElement);
+Object.assign(window, { THREE, S, C, M, O, renderer, mk: async (kind, o = {}) => {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 60);
+  const s = await S.createARSession({ kind, renderer, scene, camera, overlayRoot: document.getElementById('o'), videoParent: document.getElementById('v'), lights: true, ...o }); window.scene = scene; window.camera = camera; return (window.s = s);
+}, frames: (n) => new Promise((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); }) }); window.READY = 1;
+</script>

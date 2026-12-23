@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Phantom Arena: Reality Combat</title>
+<meta name="description" content="Combate tático em realidade aumentada para jogar no seu ambiente, sozinho ou com até 8 pessoas na mesma sala.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#12140e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg"><link rel="stylesheet" href="css/style.css">
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<div id="view"></div>
+<main id="ui"><div class="boot"><h1>Phantom<br>Arena</h1><p id="bootp">Carregando equipamentos</p><div class="bar"><i id="bootb"></i></div></div></main>
+<div id="overlay" hidden>
+  <div id="stagebox"></div>
+  <section id="hud" hidden>
+    <div id="hurt"></div><div id="arcs"></div>
+    <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="mark"><i></i><i></i><i></i><i></i></div>
+    <div id="top"><div class="hp"><div class="hpr"><span id="hpn">100</span><span id="team"></span></div><div class="hpt arm"><i id="arb"></i></div><div class="hpt"><i id="hpb"></i></div></div>
+      <div class="mid"><div id="time"></div><div id="score"></div></div>
+      <button id="b-pause" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+    <div id="feed"></div><div id="ping"></div><div id="count"></div><div id="banner"></div><div id="xp"></div><div id="warn"></div>
+    <div id="down" hidden><b>Neutralizado</b><span id="downt"></span></div>
+    <div id="lost" hidden><b>Rastreamento perdido</b><span>Partida pausada para você. Pare e aponte a câmera para o chão e as paredes.</span></div>
+    <button class="b-fire left" aria-label="Disparar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+    <button id="b-sw"><span id="wname"></span><span class="am"><b id="ammo">0</b><small id="resv">0</small></span><em><i id="rel"></i></em></button>
+    <div id="acts"><button id="b-rel" aria-label="Recarregar"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3v4.5h-4.5"/></svg></button>
+      <button id="b-ads" aria-label="Mirar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 9v6M9 12h6"/></svg></button>
+      <button class="b-fire" aria-label="Disparar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button></div>
+  </section>
+  <div id="sheet"></div>
+  <div class="rot"><svg viewBox="0 0 64 64"><rect x="22" y="8" width="20" height="36" rx="3"/><path d="M10 40a24 24 0 0 0 22 16M10 40l-3 8M10 40l8 3"/></svg><b>Gire o celular</b><span>O jogo funciona só na horizontal. Se a tela não girar, desative o bloqueio de rotação do aparelho.</span></div>
+</div>
+<div class="rot"><svg viewBox="0 0 64 64"><rect x="22" y="8" width="20" height="36" rx="3"/><path d="M10 40a24 24 0 0 0 22 16M10 40l-3 8M10 40l8 3"/></svg><b>Gire o celular</b><span>O jogo funciona só na horizontal. Se a tela não girar, desative o bloqueio de rotação do aparelho.</span></div>
+<div id="toast" role="status"></div>
+<noscript>Este jogo precisa de JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

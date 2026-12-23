@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Soldados</title><body style="margin:0;background:#888"><pre id="o" style="position:fixed;margin:6px;font:12px monospace"></pre><script type="importmap">{"imports":{"three":"../vendor/three/three.module.min.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// ?mode=lineup | motion | check | close   (&view=rad)
+import * as T from 'three';import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';import {loadSoldierAssets,createSoldier} from '../js/art/soldiers.js';
+const P=new URLSearchParams(location.search),mode=P.get('mode')||'lineup';const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(innerWidth,innerHeight);r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.ACESFilmicToneMapping;document.body.append(r.domElement);
+const s=new T.Scene();s.background=new T.Color(0xa7a49d);s.environment=new T.PMREMGenerator(r).fromScene(new RoomEnvironment()).texture;s.environmentIntensity=.55;
+const l=new T.DirectionalLight(0xfff2e0,2.1);l.position.set(2.5,5,-3.5);l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-7,right:7,top:7,bottom:-7});l.shadow.bias=-.0005;s.add(l);
+const fl=new T.Mesh(new T.PlaneGeometry(60,60).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x8b8780,roughness:.95}));fl.receiveShadow=true;s.add(fl);
+const t0=performance.now();await loadSoldierAssets();const log=[`load ${(performance.now()-t0).toFixed(0)}ms`];
+const CL=['scout','assault','defender','marksman','hunter','heavy','commander','boss'],WP={scout:'smg',assault:'assault',defender:'carbine',marksman:'sniper',hunter:'shotgun',heavy:'lmg',commander:'carbine',boss:'lmg'};
+function run(b,fn,time,h=1/60){for(let t=0;t<time-1e-6;t+=h)fn(b,h,t)}
+const mk=(o,x,z,yaw)=>{const b=createSoldier({seed:3,...o});s.add(b.object);b.object.position.set(x,0,z);b.object.rotation.y=yaw;return b};
+const go=(b,st,time)=>run(b,(b,h)=>{const y=b.object.rotation.y,v=st.vl?[st.vl[0]*Math.cos(y)+st.vl[1]*Math.sin(y),-st.vl[0]*Math.sin(y)+st.vl[1]*Math.cos(y)]:[0,0];b.object.position.x+=v[0]*h;b.object.position.z+=v[1]*h;b.update(h,{...st,v,aimYaw:y+(st.a||0),aimPitch:st.ap||0,alive:true})},time);
+const place=(b,x,z)=>{const g=new T.Group();s.add(g);const p=b.object.position;g.position.set(x-p.x,0,z-p.z);g.add(b.object)};
+const cam=new T.PerspectiveCamera(28,innerWidth/innerHeight,.05,60);
+if(mode==='lineup'){CL.forEach((c,i)=>{const b=mk({cls:c,weapon:WP[c],team:i%2?'B':'A'},(3.5-i)*1.05,0,[.35,-.3,.3,-.3,.3,-.35,.25,-.2][i]);go(b,{state:i%3==1?'patrol':'engage'},1.5)});cam.fov=24;cam.position.set(0,1.45,-9.6);cam.lookAt(0,.93,0)}
+if(mode==='close'){const c=P.get('cls')||'assault',v=[0,.8,1.6,3.14];v.forEach((y,i)=>{const b=mk({cls:c,weapon:P.get('w')||WP[c],team:'A',uniform:P.get('u')},(1.5-i)*1.1,0,y);go(b,{state:P.get('st')||'engage',crouch:+P.get('cr')||0,reload:+P.get('rl')||0},1.2)});cam.fov=24;cam.position.set(0,1.35,-(+P.get('d')||5));cam.lookAt(0,+P.get('y')||1.15,0)}
+if(mode==='motion'){const X=9,rows=[];
+ const col=[];for(let i=0;i<5;i++)col.push([{state:'patrol',vl:[0,-1.4]},1+i*.21,1.57]);for(let i=0;i<4;i++)col.push([{state:'flank',vl:[0,-3.4]},1+i*.17,1.57]);rows.push(col);
+ rows.push([[{state:'engage',vl:[0,-1.4]},1.1,.0],[{state:'engage',vl:[1.2,0]},1.1,.0],[{state:'engage',vl:[1.2,0]},1.4,.0],[{state:'engage',vl:[0,1.2]},1.2,1.57],[{state:'engage',crouch:1},1.2,1.57],[{state:'engage',crouch:1},1.2,-.3],[{state:'engage',crouch:1,vl:[0,-1]},1.3,1.57],[{state:'engage',crouch:.5},1.2,.8],[{state:'patrol',crouch:1},1.2,.7]]);
+ rows.push([[{state:'peek',lean:1},1.2,0],[{state:'peek',lean:-1},1.2,0],[{state:'engage',a:1},1.2,0],[{state:'engage',ap:.5},1.2,1.57],[{state:'engage',ap:-.5},1.2,1.57],[{state:'engage',hit:1},1.2,1.57],[{state:'engage',reload:.3},1.2,-.4],[{state:'engage',reload:.45},1.2,-.4],[{state:'engage',reload:.7},1.2,-.4]]);
+ const die=[.12,.3,.5,.75,1.1,2.4].map(t=>[{state:'engage',die:t},.6,1.57]);die.push([{state:'flank',vl:[0,-3],die:2.4},1,1.57],[{state:'engage',crouch:1,die:2.4},1,.6],[{state:'engage',die:2.4,dd:-1},1,1.2]);rows.push(die);
+ const o=innerHeight/rows.length,wv=innerWidth/X;r.setScissorTest(true);const cl=['assault','defender','scout','hunter','assault','commander','heavy','defender','marksman'];
+ rows.forEach((row,j)=>row.forEach(([st,t,y],i)=>{const c=j==0?(i<5?'assault':'defender'):cl[i],b=mk({cls:c,weapon:WP[c],team:'A'},0,0,y);go(b,st,t);
+  if(st.hit){b.hit(new T.Vector3(1,0,0),true);go(b,{state:'engage'},.09)}
+  if(st.die){const d=st.dd||1;b.die(new T.Vector3(d,0,.25));run(b,(b,h)=>b.update(h,{alive:false}),st.die)}
+  const p=b.object.position;cam.aspect=wv/o;const dx=st.die?-(b.debug.X[0].x*Math.cos(b.object.rotation.y)+b.debug.X[0].z*Math.sin(b.object.rotation.y))*-1:0;cam.fov=st.die?34:30;cam.position.set(p.x+dx,1.35,p.z-(st.die?4.6:4.1));cam.lookAt(p.x+dx,st.die?.7:.92,p.z);cam.updateProjectionMatrix();l.position.set(p.x+2.5,5,p.z-3.5);l.target.position.copy(p);l.target.updateMatrixWorld();
+  r.setViewport(i*wv,innerHeight-(j+1)*o,wv,o);r.setScissor(i*wv,innerHeight-(j+1)*o,wv,o);r.render(s,cam);b.dispose()}))}
+if(mode==='check'){const p=new T.Vector3();
+ for(const [nm,st] of [['walk0.8',{state:'patrol',vl:[0,-.8]}],['walk1.4',{state:'engage',vl:[0,-1.4]}],['jog2.3',{state:'flank',vl:[0,-2.3]}],['run3.5',{state:'flank',vl:[0,-3.5]}],['strafe1.2',{state:'engage',vl:[1.2,0]}],['back1.2',{state:'engage',vl:[0,1.2]}],['diag',{state:'engage',vl:[1,-1]}],['crouchwalk',{state:'engage',crouch:1,vl:[0,-.9]}],['idle',{state:'engage'}],['crouch',{state:'engage',crouch:1}],['turn',{state:'engage',turn:1}]]){
+  const b=mk({cls:'assault',weapon:'assault'},0,0,.6);go(b,st,1);const last=[null,null],la=[null,null];let mx=0,sum=0,n=0,hL=0,hR=0,minY=9,fl=0,cl=[0,0],kn=0;
+  for(let k=0;k<180;k++){if(st.turn)b.object.rotation.y+=.02;go(b,st,1/60-1e-4);b.object.updateMatrixWorld(true);const D=b.debug;hL=Math.max(hL,D.st.L_palm);hR=Math.max(hR,D.st.R_palm);
+   ['L_','R_'].forEach((S,f)=>{const q=D.bones.find(x=>x.name===S+'Toe0').getWorldPosition(new T.Vector3());minY=Math.min(minY,q.y);const a=D.bones.find(x=>x.name===S+'Foot').getWorldPosition(new T.Vector3());const pl=D.feet[f].planted;cl[f]+=pl;if(pl&&last[f]){const v=Math.min(Math.hypot(q.x-last[f].x,q.z-last[f].z),Math.hypot(a.x-la[f].x,a.z-la[f].z))*60;mx=Math.max(mx,v);sum+=v;n++}last[f]=pl?q:null;la[f]=a})}
+  log.push(`${nm.padEnd(11)} slide mean ${(sum/n).toFixed(3)} max ${mx.toFixed(3)} m/s | stance ${(cl[0]/1.8).toFixed(0)}/${(cl[1]/1.8).toFixed(0)}% | palm->grip L ${(hL*100).toFixed(2)} R ${(hR*100).toFixed(2)} cm | toe minY ${minY.toFixed(3)} | headTop ${b.headTop(p).y.toFixed(2)}`);b.dispose()}
+ const bs=CL.map((c,i)=>mk({cls:c,weapon:WP[c]},i,0,0));let t=performance.now();for(let k=0;k<120;k++)for(const b of bs)b.update(1/60,{state:'engage',v:[0,-1],aimYaw:0});log.push('cpu update x8: '+((performance.now()-t)/120).toFixed(2)+' ms/frame');
+ for(const b of bs){let n=0;b.object.traverse(o=>{if(o.isMesh)n+=(o.geometry.index||o.geometry.attributes.position).count/3});log.push(b.cls+' tris '+n)}
+ document.getElementById('o').textContent=log.join('\n')}
+if(mode!=='motion')r.render(s,cam);console.log(log.join('\n'));window.DONE=1;
+</script>
