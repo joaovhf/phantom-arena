@@ -4,7 +4,7 @@ import { serve } from './serve.mjs'; import { stub } from './stubs.mjs';
 const port = +process.env.PORT || 8140, s = await serve(port), b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); let errs = 0; const ok = (c, t) => { console.log(c ? 'ok   ' : 'FALHA', t); if (!c) process.exitCode = 1; };
 try {
   b.contexts; const c = await b.newContext({ ...devices['Pixel 7 landscape'], deviceScaleFactor: 1, permissions: ['camera', 'accelerometer', 'gyroscope', 'magnetometer'] }), p = await c.newPage(); await stub(p); p.on('pageerror', e => { errs++; console.log('ERRO', e.message, (e.stack || '').split('\n')[1]); });
-  await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ name: 'Falcão', settings: { tracking: 'gyro', quality: 'low' } }); });
+  await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ setup: true, name: 'Falcão', settings: { tracking: 'gyro', quality: 'low' } }); });
   p.setDefaultTimeout(6000); const cdp = await c.newCDPSession(p), O = [0, 35], ori = async (yaw, down) => { O[0] = yaw; O[1] = down; await p.waitForTimeout(700); }; let k = 0; globalThis.iv = setInterval(() => cdp.send('DeviceOrientation.setDeviceOrientationOverride', { alpha: ((O[0] % 360) + 360 + (k++ % 2) * .3) % 360, beta: 0, gamma: -(90 - O[1]) }).catch(() => { }), 60);
   await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.ready', null, { timeout: 30000 }); await ori(0, 35);
   await p.evaluate(() => __app.go('solo')); await p.click('[data-act=solo-ar]'); await p.click('#sok');  await p.waitForTimeout(500);

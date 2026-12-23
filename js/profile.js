@@ -5,7 +5,17 @@ export const RANKS = ['Recruta', 'Soldado', 'Cabo', '3º Sargento', '2º Sargent
 export const xpFor = l => Math.round(280 * Math.pow(l - 1, 1.55)); // XP total para alcançar o nível l
 export const levelOf = xp => { let l = 1; while (l < 50 && xp >= xpFor(l + 1)) l++; return l; };
 export const rankOf = l => RANKS[Math.min(RANKS.length - 1, Math.floor((l - 1) / 2))];
-export const UNIFORMS = [{ id: 'olive', name: 'Oliva', unlockLevel: 1 }, { id: 'coyote', name: 'Coyote', unlockLevel: 2 }, { id: 'grey', name: 'Cinza urbano', unlockLevel: 4 }, { id: 'navy', name: 'Azul naval', unlockLevel: 6 }];
+// c: cores da amostra. price 0: vem com o usuário. Preços em pontos ganhos nas partidas
+export const UNIFORMS = [
+  { id: 'olive', name: 'Exército', price: 0, c: ['#7d8058', '#5b5f3f'] }, { id: 'selva', name: 'Selva', price: 0, c: ['#6f7048', '#47502f', '#54402b', '#20221b'] }, { id: 'coyote', name: 'Coyote', price: 0, c: ['#a88c66', '#83694a'] }, { id: 'grey', name: 'Urbano', price: 0, c: ['#7c8084', '#5a5e62'] },
+  { id: 'navy', name: 'Naval', price: 150, c: ['#4c5768', '#343d4b'] }, { id: 'deserto', name: 'Deserto', price: 200, c: ['#b99b70', '#9a7750', '#cdb68c', '#6d5138'] }, { id: 'black', name: 'Operações especiais', price: 300, c: ['#3b3c3e', '#232426'] }, { id: 'neve', name: 'Neve', price: 400, c: ['#d9dcda', '#b4bab9', '#8b9292', '#4d5355'] },
+];
+export const PRICES = { pistol: 0, assault: 0, smg: 0, carbine: 300, shotgun: 600, sniper: 1000, lmg: 1500 };
+const price = (k, id) => k === 'w' ? PRICES[id] : UNIFORMS.find(u => u.id === id)?.price;
+const gives = k => (k === 'w' ? Object.keys(PRICES) : UNIFORMS.map(u => u.id)).filter(id => !price(k, id));
+export const owns = (k, id) => price(k, id) === 0 || p.owned[k].includes(id);
+export const priceOf = price;
+export function buy(k, id) { const c = price(k, id); if (c === undefined || owns(k, id) || p.coins < c) return false; p.coins -= c; p.owned[k].push(id); save(); return true; }
 export const ACH = [
   ['first', 'Primeiro contato', 'Elimine 1 adversário', s => s.kills >= 1], ['k50', 'Veterano', 'Elimine 50 adversários', s => s.kills >= 50],
   ['k250', 'Ás de combate', 'Elimine 250 adversários', s => s.kills >= 250], ['hs25', 'Precisão cirúrgica', '25 acertos na cabeça fatais', s => s.headshots >= 25],
@@ -14,7 +24,7 @@ export const ACH = [
 ];
 const rid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
 const fresh = () => ({
-  token: rid(), name: '', xp: 0, stats: { matches: 0, wins: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, shots: 0, hits: 0, bestWave: 0, bosses: 0, mp: 0, time: 0 }, history: [], ach: [],
+  token: rid(), name: '', setup: false, xp: 0, coins: 0, owned: { w: [], u: [] }, stats: { matches: 0, wins: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, shots: 0, hits: 0, bestWave: 0, bosses: 0, mp: 0, time: 0 }, history: [], ach: [],
   loadout: { primary: 'assault', secondary: 'pistol', custom: {}, gloves: 'black', watch: true, uniform: 'olive' },
   settings: { volume: .8, quality: 'auto', height: 1.45, haptics: true, occDebug: false, aimHold: false, tracking: 'auto' }, maps: [], safety: false,
 });
@@ -23,13 +33,34 @@ let p;
 function mend(o, f) {
   for (const k in f) if (typeof o[k] !== typeof f[k] || o[k] === null || Array.isArray(o[k]) !== Array.isArray(f[k]) || (typeof f[k] === 'number' && !(o[k] >= 0 && isFinite(o[k])))) o[k] = f[k];
   for (const k of ['stats', 'settings']) for (const i in f[k]) if (typeof o[k][i] !== typeof f[k][i] || (typeof f[k][i] === 'number' && !isFinite(o[k][i]))) o[k][i] = f[k][i];
-  const l = o.loadout, L = f.loadout; for (const i in L) if (typeof l[i] !== typeof L[i] || l[i] === null) l[i] = L[i];
+  for (const k of ['w', 'u']) o.owned[k] = Array.isArray(o.owned[k]) ? [...new Set(o.owned[k])].filter(id => price(k, id) > 0) : [];
+  o.coins = Math.min(1e6, Math.floor(o.coins)); const l = o.loadout, L = f.loadout; for (const i in L) if (typeof l[i] !== typeof L[i] || l[i] === null) l[i] = L[i];
   for (const i of ['primary', 'secondary']) if (!Object.hasOwn(WEAPONS, l[i])) l[i] = L[i];
   for (const i in l.custom) if (!Object.hasOwn(WEAPONS, i) || !l.custom[i] || typeof l.custom[i] !== 'object') delete l.custom[i];
-  if (!UNIFORMS.some(u => u.id === l.uniform)) l.uniform = L.uniform;
+  const has = (k, id) => price(k, id) === 0 || o.owned[k].includes(id);
+  if (!has('u', l.uniform)) l.uniform = L.uniform; for (const i of ['primary', 'secondary']) if (!has('w', l[i])) l[i] = L[i];
   o.history = o.history.filter(h => h && typeof h === 'object'); o.maps = o.maps.filter(m => m && Array.isArray(m.walls) && Array.isArray(m.boxes));
 }
-try { const s = JSON.parse(localStorage.getItem(KEY)); const f = fresh(); p = s ? { ...f, ...s, stats: { ...f.stats, ...s.stats }, loadout: { ...f.loadout, ...s.loadout }, settings: { ...f.settings, ...s.settings } } : f; if (s) mend(p, f); } catch { p = fresh(); }
+const merge = s => { const f = fresh(), o = { ...f, ...s, stats: { ...f.stats, ...s.stats }, loadout: { ...f.loadout, ...s.loadout }, settings: { ...f.settings, ...s.settings } }; mend(o, f); return o; };
+// quem já jogava antes dos pontos mantém as armas do nível que tinha e recebe pontos pelo histórico
+function migrate(s) {
+  const lv = levelOf(+s.xp || 0), t = s.stats || {}, n = v => Math.max(0, +v || 0); s.coins = Math.min(3000, n(t.matches) * 30 + n(t.wins) * 70 + n(t.kills) * 5);
+  s.owned = { w: Object.keys(PRICES).filter(id => WEAPONS[id].unlockLevel <= lv), u: s.loadout?.uniform ? [s.loadout.uniform] : [] }; return s;
+}
+try { const s = JSON.parse(localStorage.getItem(KEY)); p = s ? merge(s.owned ? s : migrate(s)) : fresh(); } catch { p = fresh(); }
+/* cópia do usuário em texto, para abrir em outro celular ou recuperar se o navegador apagar os dados */
+const sum = t => { let h = 7; for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) >>> 0; return h.toString(36); };
+export function backup() {
+  const { name, xp, coins, owned, stats, ach, loadout } = p, t = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ name, xp, coins, owned, stats, ach, loadout })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); return t + '.' + sum(t);
+}
+export function readBackup(s) {
+  try {
+    const m = String(s).match(/(?:perfil=)?([\w-]{40,8000})\.([a-z0-9]{1,8})\s*$/); if (!m || sum(m[1]) !== m[2]) return null;
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); if (!o || typeof o !== 'object' || !o.owned) return null;
+    const r = {}; for (const k of ['name', 'xp', 'coins', 'owned', 'stats', 'ach', 'loadout']) r[k] = o[k]; const f = merge(r); f.name = f.name.replace(/[<>&"]/g, '').slice(0, 16); f.ach = f.ach.filter(a => ACH.some(x => x[0] === a)); return f;
+  } catch { return null; }
+}
+export function restore(f) { for (const k of ['name', 'xp', 'coins', 'owned', 'stats', 'ach', 'loadout']) p[k] = f[k]; p.history = []; p.setup = true; save(); }
 // duas abas no mesmo aparelho precisam de identidades distintas
 try { p.session = sessionStorage.getItem(KEY + 't') || rid(); sessionStorage.setItem(KEY + 't', p.session); } catch { p.session = rid(); }
 export const profile = p;
@@ -40,10 +71,12 @@ export function record({ mode, result, me, multi, wave, local, dur }) {
   const before = level(), r = result.players?.find(x => x.id === me) || {}, s = p.stats;
   const won = !!r.won || result.winner === me || (r.team && result.winner === r.team) || result.winner === 'players' || (result.winner === 'infected' && !!r.infected) || (result.winner === 'survivors' && r.infected === false);
   const xp = Math.max(0, Math.min(5000, Math.round(r.xp || 0)));
+  // pontos para a loja: vitória vale mais; partida encerrada logo no início não conta
+  const real = dur >= 60 || (r.kills | 0) >= 3, coins = !real ? 0 : (won ? 100 : 30) + Math.min(50, (r.kills | 0) * 5) + (mode === 'survival' ? Math.min(150, (wave | 0) * 10) : 0); p.coins += coins;
   p.xp += xp; s.matches++; s.wins += won ? 1 : 0; s.kills += r.kills | 0; s.deaths += r.deaths | 0; s.assists += r.assists | 0;
   s.headshots += local.headshots | 0; s.shots += local.shots | 0; s.hits += local.hits | 0; s.bosses += local.bosses | 0; s.time += dur | 0; if (multi && result.players?.length > 1) s.mp++;
   if (mode === 'survival') s.bestWave = Math.max(s.bestWave, wave | 0);
-  p.history.unshift({ at: Date.now(), mode, won, kills: r.kills | 0, deaths: r.deaths | 0, xp, wave: wave | 0, multi }); p.history.length = Math.min(30, p.history.length);
+  p.history.unshift({ at: Date.now(), mode, won, kills: r.kills | 0, deaths: r.deaths | 0, xp, coins, wave: wave | 0, multi }); p.history.length = Math.min(30, p.history.length);
   const news = ACH.filter(a => !p.ach.includes(a[0]) && a[3](s)); p.ach.push(...news.map(a => a[0]));
-  save(); return { xp, won, before, after: level(), news, row: r };
+  save(); return { xp, coins, won, before, after: level(), news, row: r };
 }

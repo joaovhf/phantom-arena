@@ -63,7 +63,7 @@ export class HostServer {
     if (m.k === 'me') {
       const now = performance.now(); if (now - (p.meT || -1e4) > 1000) { p.meT = now; p.meN = 0; } if (++p.meN > 20) return;
       if (m.team === 'A' || m.team === 'B') if (this.phase === 'lobby') p.team = m.team;
-      if (m.loadout && this.phase === 'lobby') p.loadout = cleanLoadout(m.loadout);
+      if (m.loadout && this.phase !== 'live') p.loadout = cleanLoadout(m.loadout);
       if (m.calib) { this._calib(p, m.calib); if (!p.calib?.ok) p.ready = false; }
       if (typeof m.ready === 'boolean' && this.phase !== 'live') p.ready = m.ready && !!p.calib?.ok;
       return this.lobby();
@@ -111,7 +111,7 @@ export class HostServer {
     this.lobby();
   }
   lobby() {
-    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, ready: p.netId === 'local' ? !!p.calib?.ok : !!p.ready && !!p.calib?.ok, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
+    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, gun: p.loadout.primary, uni: p.loadout.uniform, ready: p.netId === 'local' ? !!p.calib?.ok : !!p.ready && !!p.calib?.ok, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
   }
   setCfg(c) { if (this.phase === 'live') return; Object.assign(this.cfg, c); this.lobby(); }
   setMap(map) { this.map = slim(map); this._all({ k: 'map', map: this.map }); this.lobby(); }

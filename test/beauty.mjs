@@ -3,7 +3,7 @@ import { createRequire } from 'module'; const { chromium } = createRequire(impor
 const port = +process.env.PORT || 8160, s = await serve(port), b = await chromium.launch();
 try {
   const c = await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }), p = await c.newPage(); await stub(p); p.on('pageerror', e => console.log('ERRO', e.message)); p.setDefaultTimeout(20000);
-  await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ safety: true, xp: 99999, settings: { quality: 'low' } }); }); await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.ready'); const shot = n => p.screenshot({ path: `test/shots/b-${n}.png` });
+  await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ setup: true, safety: true, xp: 99999, settings: { quality: 'low' } }); }); await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.ready'); const shot = n => p.screenshot({ path: `test/shots/b-${n}.png` });
   for (const g of ['armory', 'gear']) { await p.evaluate(g => __app.go(g), g); await p.waitForTimeout(500); await shot(g); }
   await p.evaluate(() => { __app.cfg.difficulty = 0; __app.go('solo'); }); await p.click('[data-act=solo-sim]'); await p.click('[data-k=apartamento]'); await p.waitForFunction('__app.game?.last?.phase==="live"');
   // congela a simulação e posiciona um soldado do próprio jogo para foto

@@ -29,7 +29,7 @@ Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o
 | Interface e identificação acima da cabeça | `js/app.js`, `js/ui/` |
 
 ## Testes
-`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/audio.mjs`, `node test/ttk.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
+`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/audio.mjs`, `node test/ttk.mjs`, `node test/store.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
 
 ## Limitações conhecidas
 - O relay de reserva cifra o tráfego com uma chave derivada do código da sala. Quem tem o código e altera o próprio programa consegue se passar por outro convidado nesse caminho. Jogue com pessoas de confiança.
@@ -40,3 +40,7 @@ Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o
 - No giroscópio não há reconhecimento do ambiente.
 
 Licenças de modelos, sons e bibliotecas: `assets/CREDITS.md`.
+
+## Usuário, pontos e loja
+
+Nome, nível, pontos, armas e roupas ficam no navegador (`js/profile.js`, sem servidor). Preços em `PRICES` e `UNIFORMS`; pontos por partida em `record()`. Em **Perfil > Guardar cópia** sai um link que leva o usuário para outro celular.

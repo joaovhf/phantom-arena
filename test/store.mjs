@@ -1,0 +1,38 @@
+// Usuário, escolha de arma e roupa, pontos, loja e cópia: node test/store.mjs
+import { createRequire } from 'module'; const { chromium } = createRequire(import.meta.url)('playwright');
+import { serve } from './serve.mjs'; const port = +process.env.PORT || 8131, s = await serve(port), b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const ok = (c, t) => { console.log(c ? 'ok   ' : 'FALHA', t); if (!c) process.exitCode = 1; }, K = 'phantom-arena-v1', url = `http://localhost:${port}/`;
+const mk = async init => { const c = await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, locale: 'pt-BR' }), p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => ok(false, 'ERRO ' + e.message)); if (init) await p.addInitScript(o => { localStorage['phantom-arena-v1'] ||= JSON.stringify(o); }, init); return p; };
+const go = async (p, u = url) => { await p.goto(u); await p.waitForFunction('window.__app?.ready', null, { timeout: 40000 }); }, disk = p => p.evaluate(k => JSON.parse(localStorage[k]), K), shot = (p, n) => p.screenshot({ path: `test/shots/${n}.png` }), txt = (p, q) => p.textContent(q);
+const PART = process.argv[2] || 'all'; // main | copy | room | old: as partes podem rodar ao mesmo tempo, com PORT diferente
+try {
+  if (PART === 'all' || PART === 'main') {
+  const p = await mk(); await go(p); ok(await p.evaluate('__app.screen') === 'kit', 'primeira vez: abre a escolha de arma e roupa'); await p.waitForTimeout(500); await shot(p, 'kit-1');
+  await p.fill('#name', 'Lobo'); await p.click('[data-v=smg]'); await p.click('[data-v=selva]'); await p.waitForTimeout(500); await shot(p, 'kit-2');
+  await p.click('[data-v=sniper]'); ok(/Faltam 1.000 pontos/.test(await txt(p, '#ui')) && !await p.$('[data-act=buy]'), 'arma cara aparece, mas sem pontos não dá para comprar'); await p.waitForTimeout(400); await shot(p, 'kit-3');
+  await p.click('[data-act=kitok]'); let d = await disk(p); ok(d.name === 'Lobo' && d.loadout.primary === 'smg' && d.loadout.uniform === 'selva' && await p.evaluate('__app.screen') === 'home', 'salvou nome, arma e roupa; arma bloqueada não ficou equipada');
+  await p.close({ runBeforeUnload: false }); const q = await p.context().newPage(); q.setDefaultTimeout(15000); q.on('pageerror', e => ok(false, 'ERRO ' + e.message)); await go(q); ok(await q.evaluate('__app.screen') === 'home' && /Lobo/.test(await txt(q, '#ui')), 'fechou e abriu de novo: usuário continua'); await q.waitForTimeout(400); await shot(q, 'kit-home');
+  // partida de verdade contra bots, encerrada após um minuto simulado, com vitória e 4 eliminações
+  const play = async (mut) => { await q.evaluate(() => { __app.go('solo'); __app.cfg.mode = 'ffa'; }); await q.click('[data-act=solo-sim]'); if (await q.$('#sok')) await q.click('#sok'); await q.click('[data-k=apartamento]'); await q.waitForFunction('__app.game?.last?.phase==="live"', null, { timeout: 25000 }); const w = await q.evaluate('__app.game.wid'); await q.evaluate(mut); await q.evaluate(() => __app.host.finish()); await q.waitForSelector('#r2'); return w; };
+  const w = await play(() => { }); ok(w === 'smg', 'entrou na partida com a arma escolhida'); ok(/não valem pontos/.test(await txt(q, '#sheet')) && (await disk(q)).coins === 0, 'partida encerrada no início não dá pontos'); await q.click('#r2');
+  await play(() => { __app.t0 -= 70000; const P = [...__app.host.match.players.values()][0]; P.kills = 4; P.score = 9999; }); await shot(q, 'kit-result'); d = await disk(q); ok(d.coins >= 50 && d.stats.matches === 2, `partida completa deu ${d.coins} pontos (vitórias: ${d.stats.wins})`); await q.click('#r2');
+  const c0 = d.coins; await q.evaluate(async () => { const m = await import('./js/profile.js'); m.profile.coins = 700; m.save(); }); await q.evaluate(() => __app.go('home')); await q.click('[data-act=kit]'); await q.click('[data-v=shotgun]'); await q.click('[data-act=buy]'); d = await disk(q); ok(d.coins === 100 && d.owned.w.join() === 'shotgun' && d.loadout.primary === 'shotgun', 'comprou a escopeta por 600, sobraram 100, já equipada');
+  await q.click('[data-v=neve]'); ok(await q.$('[data-act=buy]') === null, 'sem pontos para a roupa de neve'); await q.waitForTimeout(400); await shot(q, 'kit-neve'); await q.click('[data-v=deserto]'); await q.waitForTimeout(400); await shot(q, 'kit-deserto'); await q.click('[data-act=kitok]');
+  await q.evaluate(() => __app.go('armory')); await q.click('[data-v=lmg]'); ok(/Faltam 1.400 pontos/.test(await txt(q, '#ui')), 'arsenal mostra o mesmo preço');
+  }
+  if (PART === 'all' || PART === 'copy') {
+  // cópia para outro celular
+  const q = await mk({ setup: true, name: 'Lobo', xp: 500, coins: 100, owned: { w: ['shotgun'], u: [] }, stats: { matches: 2, wins: 1 }, loadout: { primary: 'shotgun', uniform: 'selva' } }); await go(q);
+  await q.evaluate(() => { __app.go('profile'); window.__s = null; navigator.share = async o => { window.__s = o.text; }; }); await shot(q, 'kit-profile'); await q.click('[data-act=bkp]'); const link = await q.evaluate('window.__s'); ok(/#perfil=/.test(link) && !link.includes((await disk(q)).token), `link da cópia com ${link.length} letras, sem a chave do aparelho`);
+  const n = await mk(); await go(n, link); ok(await n.evaluate('__app.screen') === 'restore' && !/perfil=/.test(n.url()), 'outro celular abre o link e pergunta antes'); await shot(n, 'kit-restore'); await n.click('[data-act=rstok]'); const e = await disk(n); ok(e.name === 'Lobo' && e.coins === 100 && e.owned.w.join() === 'shotgun' && e.loadout.primary === 'shotgun' && e.stats.matches === 2, 'usuário trazido com pontos, armas e histórico');
+  const n2 = await mk({ setup: true, name: 'X' }); await go(n2); await n2.evaluate(() => __app.go('profile')); await n2.fill('#bk', link.slice(0, -9) + 'abcdefghi'); await n2.click('[data-act=rst]'); ok(await n2.evaluate('__app.screen') === 'profile', 'cópia estragada é recusada'); await n2.fill('#bk', link); await n2.click('[data-act=rst]'); ok(await n2.evaluate('__app.screen') === 'restore', 'colar o link também funciona');
+  }
+  if (PART === 'all' || PART === 'room') {
+  const h = await mk({ setup: true, safety: true, name: 'Ana' }), g = await h.context().newPage(); g.setDefaultTimeout(15000); await go(h, url + '?net=bc'); await h.evaluate(() => { __app.go('create'); __app.cfg.mode = 'ffa'; }); await h.click('[data-act=host]'); await h.waitForFunction('__app.screen==="lobby"'); await go(g, url + '?net=bc&sala=' + await h.evaluate('__app.code')); await g.click('[data-act=join]'); await g.waitForFunction('__app.lob?.players.length===2');
+  await g.click('[data-act=kit]'); await g.click('[data-v=smg]'); await g.click('[data-v=coyote]'); await g.click('[data-act=kitok]'); await h.waitForFunction('__app.lob.players[1].gun==="smg"&&__app.lob.players[1].uni==="coyote"'); ok(await g.evaluate('__app.screen') === 'lobby' && /Submetralhadora, Coyote/.test(await txt(h, '#ui')), 'troca de arma e roupa dentro da sala chega ao dono');
+  }
+  if (PART === 'all' || PART === 'old') {
+  // quem já jogava na versão anterior
+  const v = await mk({ name: 'Antigo', safety: true, xp: 4000, stats: { matches: 5, wins: 3, kills: 10 }, loadout: { primary: 'carbine', uniform: 'navy' } }); await go(v, url + '?sala=ABC234'); await v.click('[data-act=kitok]'); const d = await disk(v); ok(d.coins === 410 && d.owned.w.includes('carbine') && d.loadout.primary === 'carbine' && d.loadout.uniform === 'navy' && await v.evaluate('__app.screen') === 'join', `usuário antigo mantém arma, roupa e ganha ${d.coins} pontos; convite segue para a sala`);
+  }
+} catch (e) { ok(false, e.message.slice(0, 500)); } finally { await b.close(); s.close(); }

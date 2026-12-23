@@ -4,7 +4,7 @@ import { serve } from './serve.mjs'; import { stub } from './stubs.mjs';
 const port = +process.env.PORT || 8120, s = await serve(port), Pmode = process.env.MODE || 'team', b = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {});
 let errs = 0; const mk = async (dev, name) => {
   const c = await b.newContext({ ...devices[dev], deviceScaleFactor: 1 }), p = await c.newPage(); await stub(p); p.on('pageerror', e => { errs++; console.log(name, 'ERRO', e.message, (e.stack || '').split('\n')[1]); }); p.on('console', m => m.type() === 'error' && !/favicon/.test(m.text()) && console.log(name, '[console]', m.text().slice(0, 240)));
-  await p.addInitScript(n => { if (!localStorage['phantom-arena-v1']) localStorage['phantom-arena-v1'] = JSON.stringify({ token: 'x', name: n, safety: true, settings: { tracking: 'sim', quality: 'low' } }); }, name); return p;
+  await p.addInitScript(n => { if (!localStorage['phantom-arena-v1']) localStorage['phantom-arena-v1'] = JSON.stringify({ token: 'x', name: n, setup: true, safety: true, settings: { tracking: 'sim', quality: 'low' } }); }, name); return p;
 };
 const ok = (c, t) => { console.log(c ? 'ok   ' : 'FALHA', t); if (!c) process.exitCode = 1; };
 try {

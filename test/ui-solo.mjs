@@ -4,7 +4,7 @@ import { serve } from './serve.mjs'; import { stub } from './stubs.mjs';
 const port = +process.env.PORT || 8110, s = await serve(port), b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const shot = (p, n) => p.screenshot({ path: `test/shots/${n}.png` }); let errs = 0;
 try {
-  const c = await b.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, locale: 'pt-BR' }), p = await c.newPage(); await stub(p);
+  const c = await b.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, locale: 'pt-BR' }), p = await c.newPage(); await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ setup: true }); }); await stub(p);
   p.on('pageerror', e => { errs++; console.log('  ERRO', e.message, (e.stack || '').split('\n')[1]); }); p.on('console', m => ['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader|favicon/i.test(m.text()) && console.log('  [' + m.type() + ']', m.text().slice(0, 300)));
   const t0 = Date.now(); await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.ready', null, { timeout: 40000 }); console.log('carregou em', Date.now() - t0, 'ms'); await p.waitForTimeout(500); await shot(p, 'ui-home');
   if (!process.env.FAST) for (const g of ['armory', 'gear', 'profile', 'settings', 'create', 'join']) { await p.evaluate(g => __app.go(g), g); await p.waitForTimeout(500); await shot(p, 'ui-' + g); }

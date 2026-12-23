@@ -48,8 +48,9 @@ export function loadKit(onProgress) {
 }
 
 // ---------- uniforms ----------
+import { CAMO, CAMO_GLSL } from './camo.js';
 export const UNIFORMS = { // [tint, how much of the original digital camo hue is replaced]
-  olive: [0x7d8058, .88], coyote: [0xa88c66, .9], grey: [0x7c8084, .85], navy: [0x4c5768, .9], acu: [0x8a9088, .25], black: [0x3b3c3e, .92],
+  olive: [0x7d8058, .88], coyote: [0xa88c66, .9], grey: [0x7c8084, .85], navy: [0x4c5768, .9], acu: [0x8a9088, .25], selva: [0x5a5a3c, .95], deserto: [0xa88c66, .95], neve: [0xc4c8c6, .95], black: [0x3b3c3e, .92],
 };
 const ALIAS = { oliva: 'olive', green: 'olive', verde: 'olive', tan: 'coyote', desert: 'coyote', areia: 'coyote', urban: 'grey', gray: 'grey', cinza: 'grey', azul: 'navy', preto: 'black' };
 export const uniformKey = u => UNIFORMS[u] ? u : ALIAS[String(u || '').toLowerCase()] || Object.keys(UNIFORMS).find(k => String(u || '').toLowerCase().includes(k)) || null;
@@ -60,13 +61,13 @@ export function material(kind, model, uni, { mask = false, extra = false } = {})
   const [map, nrm] = A.models[model].tex[kind]; const [tint, amt] = UNIFORMS[uni];
   const m = new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, -1), roughness: .88, metalness: 0, vertexColors: extra, side: extra ? THREE.DoubleSide : THREE.FrontSide });
   m.envMapIntensity = .9;
-  const u = { uTint: { value: new THREE.Color(tint) }, uAmt: { value: amt }, uMask: { value: mask ? 1 : 0 } };
+  const u = { uTint: { value: new THREE.Color(tint) }, uAmt: { value: amt }, uMask: { value: mask ? 1 : 0 }, uPat: { value: CAMO[uni] ? 1 : 0 }, uK: { value: (CAMO[uni] || [0, 0, 0, 0]).map(c => new THREE.Color(c)) } };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTint;uniform float uAmt,uMask;float vSkin;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTint;uniform float uAmt,uMask;float vSkin;' + CAMO_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         { float mk=texture2D(normalMap,vNormalMapUv).b; vSkin=1.-mk; float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));
-          vec3 cloth=mix(diffuseColor.rgb*.92,uTint*l*3.3,uAmt);
+          vec3 cloth=mix(diffuseColor.rgb*.92,uTint*l*3.3,uAmt); if(uPat>.5) cloth=camo(vNormalMapUv*24.)*(.62+l*1.5);
           ${kind === 'kit' ? `vec2 hu=vNormalMapUv*vec2(2.,2.5); vec2 e=(hu-vec2(.5,.279))/vec2(.155,.037); float open=1.-smoothstep(.85,1.05,length(vec2(pow(abs(e.x),2.),pow(abs(e.y),2.))));
           float rib=.8+.2*sin(hu.x*520.)*sin(hu.y*300.); float bal=uMask*step(hu.y,.655)*step(hu.x,1.)*(1.-open);
           vec3 skin=mix(diffuseColor.rgb,(uTint*.32+.012)*rib*(.75+l*.9),bal);` : 'vec3 skin=diffuseColor.rgb;'}

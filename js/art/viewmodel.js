@@ -58,21 +58,22 @@ function gloveMat() {
   };
   m.customProgramCacheKey = () => 'paGlove1'; return m;
 }
+import { CAMO, CAMO_GLSL } from './camo.js';
 function clothMat() {
-  const t = textures(), u = { uC: { value: V(...UNI.olive) }, uCam: { value: 0 }, tC: { value: t.camo }, tS: { value: t.soft } };
+  const t = textures(), u = { uC: { value: V(...UNI.olive) }, uPat: { value: 0 }, uK: { value: CAMO.selva.map(c => new THREE.Color(c)) }, tS: { value: t.soft } };
   const m = new THREE.MeshStandardMaterial({ roughness: .93, metalness: 0, normalMap: t.weave, side: THREE.DoubleSide, envMapIntensity: .6 }); m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color;varying vec4 vF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=color;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vF;uniform vec3 uC;uniform float uCam;uniform sampler2D tC,tS;')
-      .replace('#include <color_fragment>', `float nz=texture2D(tS,vNormalMapUv*.21).r;vec2 wu=vNormalMapUv;vec3 c=mix(uC,texture2D(tC,wu*.10).rgb*.6,uCam);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vF;uniform vec3 uC;uniform sampler2D tS;' + CAMO_GLSL)
+      .replace('#include <color_fragment>', `float nz=texture2D(tS,vNormalMapUv*.21).r;vec2 wu=vNormalMapUv;vec3 c=uC;if(uPat>.5)c=camo(wu*.55)*.62;
         // tecido de sarja: fios visíveis, trama antirrasgo, desbotado nas dobras altas e sujeira nas baixas
         float th=texture2D(normalMap,wu*.66).x*.6+texture2D(normalMap,wu.yx*.66).y*.4;vec2 rg=abs(fract(wu*vec2(2.,2.))-.5);float rip=smoothstep(.455,.485,max(rg.x,rg.y));
         float wear=smoothstep(.82,1.02,vF.r),mot=texture2D(tS,wu*vec2(.9,.55)+.3).g,dirt=smoothstep(.52,.72,texture2D(tS,wu*.07+.6).r);
         c*=(.80+.40*nz)*vF.r*vF.r;c*=.72+.56*th;c*=1.+rip*.10;c*=.90+.20*mot;c=mix(c,c*1.22+.006,wear*.6);c=mix(c,c*vec3(.74,.70,.64),dirt*.45);c=mix(c,c*.55,vF.g);diffuseColor.rgb=c;`)
       .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, 'vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.3).xyz*2.-1.;vec3 nT=texture2D(normalMap,vNormalMapUv*.66).xyz*2.-1.;vec3 nF=texture2D(tS,vNormalMapUv*vec2(1.3,.75)).xyz*2.-1.;mapN=normalize(vec3(mapN.xy*.25+nT.xy*.6+nS.xy*.42+nF.xy*.36,1.));'));
   };
-  m.customProgramCacheKey = () => 'paCloth2'; return m;
+  m.customProgramCacheKey = () => 'paCloth3'; return m;
 }
 
 /** Tube along +Y with elliptical section; shape(y,theta)->{x,z,ao,trim} */
@@ -208,10 +209,10 @@ export async function createViewModel(opts = {}) {
     object, GLOVES: GLOVES.map(({ id: i, name, unlockLevel }) => ({ id: i, name, unlockLevel })), adsAmount: 0,
     setWeapon(wid, c, { instant } = {}) { if (instant || !gun) { mount(wid, c); swT = instant ? 9 : 0; } else { pending = [wid, c]; swT = 0; } swDur = .5; adsOn = false; },
     setGloves(g, { watch } = {}) {
-      g = GALIAS[g] || g; const d = GLOVES.find((x) => x.id === g) || GLOVES[0]; gloveId = d.id; for (const h of [R, L]) { const u = h.mat.userData.u; u.cB.value.set(...d.back); u.cP.value.set(...d.palm); u.cT.value.set(...d.trim); u.uR.value.set(d.rough, d.palmRough, d.tip ?? 9, d.leather || 0); u.uCam.value = d.camo || 0; h.cuff.visible = d.id !== 'none'; h.cuffM.userData.u.uC.value.set(...d.back); h.cuffM.userData.u.uCam.value = d.camo || 0; h.plates.forEach((p) => (p.visible = !!d.plates)); }
+      g = GALIAS[g] || g; const d = GLOVES.find((x) => x.id === g) || GLOVES[0]; gloveId = d.id; for (const h of [R, L]) { const u = h.mat.userData.u; u.cB.value.set(...d.back); u.cP.value.set(...d.palm); u.cT.value.set(...d.trim); u.uR.value.set(d.rough, d.palmRough, d.tip ?? 9, d.leather || 0); u.uCam.value = d.camo || 0; h.cuff.visible = d.id !== 'none'; h.cuffM.userData.u.uC.value.set(...d.back); h.cuffM.userData.u.uPat.value = d.camo || 0; h.plates.forEach((p) => (p.visible = !!d.plates)); }
       if (watch !== undefined) L.watch.visible = !!watch; L.watch.scale.setScalar(d.id === 'none' ? .84 : 1);
     },
-    setUniform(u) { u = String(u || 'olive').toLowerCase(); cloth.userData.u.uC.value.set(...(UNI[u] || UNI[Object.keys(UNI).find((k) => u.includes(k))] || UNI.olive)); cloth.userData.u.uCam.value = /camo/.test(u) ? 1 : 0; },
+    setUniform(u) { u = String(u || 'olive').toLowerCase(); cloth.userData.u.uC.value.set(...(UNI[u] || UNI[Object.keys(UNI).find((k) => u.includes(k))] || UNI.olive)); cloth.userData.u.uPat.value = CAMO[u] ? 1 : 0; if (CAMO[u]) CAMO[u].forEach((c, i) => cloth.userData.u.uK.value[i].set(c)); },
     fire(rc) { const p = clamp(typeof rc === 'number' ? rc : (rc?.pitch ?? 1) * (rc?.pitch < .2 ? 57 : 1), .25, 4), k = { pistol: 1.15, smg: .6, carbine: .8, assault: .85, lmg: .9, sniper: 1.9, shotgun: 2 }[id] * (.75 + .25 * Math.min(2, p)) * (1 - .45 * ads); sp.vz += 1.25 * k; sp.vp += (id === 'pistol' ? 2.3 : 1.15) * k; sp.vy += (Math.random() - .5) * .7 * k; sp.vr += (Math.random() - .5) * 1.5 * k; fireT = 0; },
     reload(d) { rl = { t: 0, d: Math.max(.6, d || 2) }; adsOn = false; }, cancelReload() { rl = null; },
     setADS(b) { adsOn = !!b; },

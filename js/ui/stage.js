@@ -19,8 +19,8 @@ export class Stage {
   }
   clear() { this.sol?.dispose(); this.sol = null; if (this.vm) { this.cam.remove(this.vm.object); this.vm = null; } this.root.clear(); this.mode = null; }
   home(l) {
-    if (this.mode === 'home' && this.uni === l.uniform) return; this.clear(); this.mode = 'home'; this.uni = l.uniform; this.floor.visible = true;
-    this.sol = createSoldier({ cls: 'assault', weapon: l.primary, uniform: l.uniform, seed: 4 }); this.root.add(this.sol.object);
+    const u = [l.uniform, l.primary, JSON.stringify(l.custom?.[l.primary] || {})].join(); if (this.mode === 'home' && this.uni === u) return; this.clear(); this.mode = 'home'; this.uni = u; this.floor.visible = true;
+    this.sol = createSoldier({ cls: 'assault', weapon: l.primary, uniform: l.uniform, custom: l.custom?.[l.primary] || {}, seed: 4 }); this.root.add(this.sol.object);
   }
   weapon(id, custom) {
     const k = id + JSON.stringify(custom || {}); if (this.mode === 'weapon' && this.k === k) return; this.clear(); this.mode = 'weapon'; this.k = k; this.floor.visible = false;
@@ -32,6 +32,7 @@ export class Stage {
     this.t += dt; this.scene.environmentIntensity = this.mode === 'home' ? .32 : 1.15; const w = innerWidth, h = innerHeight, land = w > h && h < 560; this.cam.aspect = w / h; this.hold = Math.max(0, (this.hold || 0) - dt); this.cam.clearViewOffset();
     if (this.mode === 'home') {
       this.cam.fov = 27; this.cam.position.set(0, 1.42, 3.0); this.cam.lookAt(.02, 1.2, 0); this.root.position.set(-.1 - Math.max(0, w / h - 1.78) * .12, 0, 0); this.root.rotation.y = 0;
+      if (this.side && land) this.cam.setViewOffset(w, h, w * .2, 0, w, h);
       const s = this.sol; s.object.rotation.y = Math.PI + .45 + Math.sin(this.t * .25) * .06; s.update(dt, { p: [0, 0, 0], v: [0, 0], yaw: s.object.rotation.y, aimYaw: s.object.rotation.y - .2, aimPitch: -.05, crouch: 0, lean: 0, state: 'patrol', alive: true, hp: 100, maxHp: 100 });
     } else if (this.mode === 'weapon') {
       this.cam.fov = 28; if (!this.hold) this.rot += (Math.PI / 2 - .3 + Math.sin(this.t * .35) * .45 - this.rot) * Math.min(1, dt * 1.5); this.root.rotation.y = this.rot; this.root.position.set(0, 0, 0);

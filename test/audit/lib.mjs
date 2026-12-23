@@ -9,7 +9,7 @@ export async function boot(port, { proxy, vp = { width: 667, height: 375 } } = {
     const p = await c.newPage(); p.setDefaultTimeout(o.to || 9000); if (o.real) { } else { process.env.STUB = 'all'; await stub(p); }
     p.on('request', r => { const u = new URL(r.url()); if (u.hostname && u.hostname !== 'localhost') ext.add(u.hostname); });
     p.on('pageerror', e => { errs.push(e.message); console.log('  [' + (o.name || 'p') + '] ERRO', e.message, (e.stack || '').split('\n')[1]); }); p.on('console', m => m.type() === 'error' && !/favicon/.test(m.text()) && (errs.push(m.text()), console.log('  [' + (o.name || 'p') + '] console', m.text().slice(0, 200))));
-    await p.addInitScript(o => { try { if (o.raw !== undefined) localStorage['phantom-arena-v1'] = o.raw; else localStorage['phantom-arena-v1'] ||= JSON.stringify({ name: o.name, safety: true, settings: { tracking: o.tracking || 'sim', quality: 'low' }, ...o.prof }); } catch { } }, { raw: o.raw, name: o.name || 'Falcão', tracking: o.tracking, prof: o.prof });
+    await p.addInitScript(o => { try { if (o.raw !== undefined) localStorage['phantom-arena-v1'] = o.raw; else localStorage['phantom-arena-v1'] ||= JSON.stringify({ name: o.name, setup: true, safety: true, settings: { tracking: o.tracking || 'sim', quality: 'low' }, ...o.prof }); } catch { } }, { raw: o.raw, name: o.name || 'Falcão', tracking: o.tracking, prof: o.prof });
     if (o.init) await p.addInitScript(o.init);
     await p.goto(base + (o.q || '')); if (!o.noready) await p.waitForFunction('window.__app?.ready', null, { timeout: 40000 }); p.ctx = c; return p;
   };
