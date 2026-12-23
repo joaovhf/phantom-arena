@@ -39,7 +39,7 @@ const lock = x => unlocked(x) ? '' : `Nível ${x.unlockLevel}`;
 const S = {
   home() {
     const l = level(), a = xpFor(l), b = xpFor(l + 1);
-    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p></div>
+    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 5</p></div>
     <div><button class="who" data-go="profile"><span><b>${esc(P.name || 'Operador')}</b><small>Nível ${l}, ${rankOf(l)}</small></span><span class="bar"><i style="transform:scaleX(${Math.min(1, (P.xp - a) / (b - a))})"></i></span></button>
     <div class="acts"><button class="btn pri" data-go="solo">Jogar contra bots</button><button class="btn" data-go="create">Criar partida</button><button class="btn" data-go="join">Entrar</button></div>
     <div class="nav"><button data-go="armory">Arsenal</button><button data-go="gear">Equipamento</button><button data-go="settings">Ajustes</button></div></div></div>`;
@@ -110,7 +110,7 @@ async function qr() { try { if (!window.qrcode) await new Promise((ok, no) => { 
 
 ui.addEventListener('input', e => { if (e.target.id === 'name') { P.name = e.target.value.replace(/[<>&"]/g, '').slice(0, 16); save(); } if (e.target.id === 'code') { e.target.value = app.code = cleanCode(e.target.value); } });
 ui.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || b.disabled) return; app.audio?.unlock(); app.audio?.ui('click');
+  const b = e.target.closest('button'); if (!b || b.disabled) return; app.audio?.ui('click');
   const { go, act, set, v } = b.dataset; if (go) return app.go(go); if (act) { if (act === 'calib' || act === 'solo-ar') askMotion().catch(() => { }); return ACT[act](b); } // o iPhone só pergunta sobre os sensores dentro do toque
   if (set) {
     if (set === 'team') return app.link?.send({ k: 'me', team: v });
@@ -121,7 +121,7 @@ ui.addEventListener('click', e => {
     save(); app.go(app.screen);
   }
 });
-addEventListener('pointerdown', () => app.audio?.unlock(), true); // o iOS suspende o som após ligações e troca de aplicativo
+for (const n of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(n, () => app.audio?.unlock(), true); // no iPhone só o fim do toque libera som; // o iOS suspende o som após ligações e troca de aplicativo
 const guard = f => async b => { if (app.busy) return; app.busy = true; try { await f(b); } catch (e) { console.error(e); toast(e.message || 'Algo deu errado. Tente de novo.'); if (app.session && !app.game) exitAR(); } finally { app.busy = false; } };
 const ACT = {
   equip() { P.loadout[app.aw === 'pistol' ? 'secondary' : 'primary'] = app.aw; save(); app.go('armory'); },
@@ -242,7 +242,7 @@ function tune(fps) {
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Em pausa você não atira nem é atingido, por no máximo 2 minutos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<p class="note">Som: ${!P.settings.volume ? 'mudo nos ajustes' : app.audio.context?.state === 'running' ? 'ligado' : 'bloqueado, toque na tela'}. Tiros ${g.local.shots}, acertos ${g.local.hits}</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };
 }

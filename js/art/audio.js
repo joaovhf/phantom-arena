@@ -2,15 +2,23 @@
 const BASE = new URL('../../assets/audio/', import.meta.url).href, IDS = ['pistol', 'assault', 'carbine', 'smg', 'sniper', 'shotgun', 'lmg', 'step1', 'step2', 'step3', 'step4'];
 const GAIN = { pistol: .8, assault: .95, carbine: .9, smg: .72, sniper: 1.1, shotgun: 1.1, lmg: 1 }, r = (a, b) => a + Math.random() * (b - a);
 export function createAudio() {
-  let ctx = null, master, noise, vol = .9; const L = { p: [0, 1.5, 0], r: [1, 0, 0], f: [0, 0, -1] }, buf = {}, raw = {}, last = {};
+  let ctx = null, master, noise, vol = .9, tries = 0, seen = -1, tag = null; const L = { p: [0, 1.5, 0], r: [1, 0, 0], f: [0, 0, -1] }, buf = {}, raw = {}, last = {};
   const loading = Promise.all(IDS.map(async (k) => { try { const q = await fetch(BASE + k + '.mp3'); if (q.ok) raw[k] = await q.arrayBuffer(); } catch { /* synth fallback */ } }));
   const init = () => {
     if (ctx) return; const C = globalThis.AudioContext || globalThis.webkitAudioContext; if (!C) return; ctx = new C({ latencyHint: 'interactive' });
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = .002; comp.release.value = .16; master = ctx.createGain(); master.gain.value = vol; master.connect(comp).connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    loading.then(() => { for (const k in raw) ctx.decodeAudioData(raw[k], (b) => (buf[k] = b), () => {})?.catch?.(() => {}); });
+    loading.then(() => { for (const k in raw) if (!buf[k]) ctx.decodeAudioData(raw[k].slice(0), (b) => (buf[k] = b), () => {})?.catch?.(() => {}); });
+    ctx.onstatechange = () => { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); };
   };
-  const on = () => ctx && ctx.state === 'running' && vol > 0;
+  // iPhone: por padrão o som do navegador obedece à chave de silencioso; 'playback' o trata como jogo ou vídeo
+  const loud = () => {
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* iOS antigo */ }
+    if (navigator.audioSession || !/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
+    if (!tag) { const n = 4410, b = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 44100, true); b.setUint32(28, 44100, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128); tag = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); tag.loop = true; tag.setAttribute('playsinline', ''); }
+    if (tag.paused) tag.play().catch(() => {});
+  };
+  const on = () => { if (!ctx || vol <= 0) return false; if (ctx.state !== 'running') { ctx.resume().catch(() => {}); return false; } return true; };
   function out(pos, g = 1) { // distance gain + air lowpass + pan
     const o = ctx.createGain(); if (!pos) { o.gain.value = g; o.connect(master); return o; }
     const p = Array.isArray(pos) ? pos : [pos.x, pos.y, pos.z], dx = p[0] - L.p[0], dy = p[1] - L.p[1], dz = p[2] - L.p[2], d = Math.hypot(dx, dy, dz) || .01, side = (dx * L.r[0] + dy * L.r[1] + dz * L.r[2]) / d, fr = (dx * L.f[0] + dy * L.f[1] + dz * L.f[2]) / d;
@@ -25,7 +33,14 @@ export function createAudio() {
   const slide = (o, t, d, g = 1) => { const T = ctx.currentTime + t, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), e = ctx.createGain(); s.buffer = noise; b.type = 'bandpass'; b.Q.value = 1.4; b.frequency.setValueAtTime(1500, T); b.frequency.linearRampToValueAtTime(3200, T + d); e.gain.setValueAtTime(0, T); e.gain.linearRampToValueAtTime(.13 * g, T + d * .4); e.gain.linearRampToValueAtTime(0, T + d); s.connect(b).connect(e).connect(o); s.start(T, Math.random() * .5, d); };
   const cloth = (o, t, d, g) => burst(o, t, d, 700, .5, g, 'lowpass');
   return {
-    async unlock() { init(); if (!ctx) return; try { await ctx.resume(); } catch { /* needs a tap */ } const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(); },
+    /** dentro de um toque. Abrir a câmera interrompe o áudio no iPhone; se ele não voltar com resume, o contexto é refeito. */
+    unlock() {
+      loud(); init(); if (!ctx) return; const stuck = ctx.state !== 'running' || ctx.currentTime === seen; seen = ctx.currentTime;
+      if (!stuck) { tries = 0; return; } if (++tries > 3) { tries = 0; const c = ctx; ctx = null; c.onstatechange = null; c.close?.().catch?.(() => {}); init(); }
+      const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(); ctx.resume().catch(() => {});
+    },
+    /** arma sobe até o olho, ou desce */
+    aim(up) { if (!on()) return; const o = out(null, .75); cloth(o, 0, .13, .55); if (up) { slide(o, .03, .09, .8); clack(o, .13, .28, 1.35); } else { cloth(o, .06, .12, .4); clack(o, .1, .14, .9); } },
     shot(id, { pos, self } = {}) {
       if (!on()) return; const T = ctx.currentTime; if (!self && last.b && T - last.b < .018) return; if (!self) last.b = T;
       const o = out(self ? null : pos, (GAIN[id] || .9) * (self ? .85 : 1.1)); if (buf[id]) play(id, o, r(.965, 1.035)); else { burst(o, 0, .25, 900, .4, 1.4, 'lowpass'); burst(o, 0, .05, 3500, .6, .8); }

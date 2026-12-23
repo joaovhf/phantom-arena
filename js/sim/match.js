@@ -228,11 +228,14 @@ export class Match {
     if (g.ammo <= 0) { this.emit({ e: 'empty', id: P.id }); return this.reject(P, 'ammo', seq); }
     const iv = 60 / wp.rpm; if (this.t < P.tat - Math.min(RPM_TOL, iv * 2.6) - 1e-6 && P.tat > this.t) return this.reject(P, 'rpm', seq);
     P.tat = Math.max(P.tat, this.t) + iv; g.ammo--; P.shots++; this.stats.shots++; P.shield = 0; const agg = new Map();
+    let why = null; // por que o tiro na pessoa não tirou vida: vai para a tela de quem atirou
     for (const s of (Array.isArray(m.hits) ? m.hits : []).slice(0, wp.pellets)) {
-      const q = this.players.get(s?.id); if (!q || !q.alive || !q.conn || q.left || !this.enemies(P, q) || q.paused && this.wall - q.pausedAt > PAUSE_DELAY || q.shield > 0) continue;
+      const q = this.players.get(s?.id); if (!q || q === P || q.left) continue;
+      // só a pausa pedida no menu protege; celular em pé, aba trocada ou sinal ruim, não
+      const no = !q.alive ? 'dead' : !q.conn ? 'conn' : !this.enemies(P, q) ? 'ally' : q.paused && q.why === 'menu' && this.wall - q.pausedAt > PAUSE_DELAY ? 'paused' : q.shield > 0 ? 'shield' : null; if (no) { why ||= [no, q.id]; continue; }
       const t = Number.isFinite(s.d) ? Math.max(0.5, Math.min(20, s.d)) : 3, e = agg.get(q) || { dmg: 0, head: false }; let dm = wp.dmg * falloffMul(wp, t); if (s.h === true) { dm *= wp.headMul; e.head = true; } e.dmg += dm; agg.set(q, e);
     }
-    const [q, a] = [...agg][0] || []; this.emit({ e: 'shot', by: P.id, weapon: g.id, seen: true, hit: q ? (a.head ? 'head' : 'torso') : null, target: q?.id || null });
+    const [q, a] = [...agg][0] || []; this.emit({ e: 'shot', by: P.id, weapon: g.id, seen: true, hit: q ? (a.head ? 'head' : 'torso') : null, target: q?.id || null, why: q ? null : why });
     if (agg.size) { P.hits++; this.stats.hits++; } for (const [t, a] of agg) { if (a.head) P.heads++; this.hurtPlayer(t, a.dmg * PVP_MUL * (P.infected ? 0.6 : 1), P.id, a.head, g.id, null); }
     return true;
   }
@@ -283,7 +286,7 @@ export class Match {
     for (const [id, d] of dmgBy) { const Q = this.players.get(id); if (Q && Q !== P && d >= maxHp * 0.2) { Q.assists++; Q.score += 40; this.xp(Q, 40, 'assist'); } }
   }
   hurtPlayer(P, dmg, by, head, weapon, from) {
-    if (!this.targetable(P)) return; let d = dmg; P.lastHurt = this.t;
+    if (this.free ? !P.alive || P.left : !this.targetable(P)) return; let d = dmg; P.lastHurt = this.t;
     if (P.armor > 0) { const a = Math.min(P.armor, d); P.armor -= a; d -= a; } P.hp -= d;
     const Q = this.players.get(by); if (Q) P.dmgBy.set(by, (P.dmgBy.get(by) || 0) + dmg);
     this.emit({ e: 'hit', by, target: P.id, dmg: Math.round(dmg), head, hp: Math.max(0, Math.ceil(P.hp)), armor: Math.ceil(P.armor), from: from ? v3(from) : null });
@@ -425,7 +428,7 @@ export class Match {
     if (dt <= 0) return; this.wall += dt; const P$ = [...this.players.values()];
     for (const P of P$) {
       if (!P.conn && !P.left && this.wall - P.discW > RECONNECT) { P.left = true; if (this.phase === 'live') this.checkEmpty(); }
-      if (P.p && P.conn && !P.paused && this.wall - P.poseW > STALE) { P.paused = true; P.why = 'stale'; P.pausedAt = this.wall; }
+      if (!this.free && P.p && P.conn && !P.paused && this.wall - P.poseW > STALE) { P.paused = true; P.why = 'stale'; P.pausedAt = this.wall; }
     }
     if (this.phase === 'countdown') { this.t += dt; this.countdown -= dt; if (this.countdown <= 0) { this.countdown = 0; this.golive(); } return; }
     if (this.phase !== 'live') { if (this.phase === 'lobby' || this.phase === 'ended') this.t += dt; return; }
@@ -501,7 +504,7 @@ export class Match {
     for (const P of this.players.values()) {
       if (P.left) continue; const g = P.guns[P.slot];
       players.push({ id: P.id, name: P.name, team: P.team, p: P.p ? v3(P.p) : null, pt: r3(P.poseAt || 0), q: P.q.map(r3), hp: Math.ceil(P.hp), maxHp: P.maxHp, armor: Math.ceil(P.armor), maxArmor: P.maxArmor, alive: P.alive, weapon: g.id, slot: P.slot, ammo: g.ammo, reserve: g.reserve, reload: P.reloadT > 0 ? r3(Math.max(0.01, 1 - P.reloadT / P.reloadDur)) : 0,
-        kills: P.kills, deaths: P.deaths, assists: P.assists, score: P.score, infected: P.infected, conn: P.conn, paused: P.paused, respawnIn: P.alive ? 0 : P.respawnIn === -1 ? -1 : r3(P.respawnIn), shield: r3(P.shield) });
+        kills: P.kills, deaths: P.deaths, assists: P.assists, score: P.score, infected: P.infected, conn: P.conn, paused: P.paused, why: P.paused ? P.why : undefined, respawnIn: P.alive ? 0 : P.respawnIn === -1 ? -1 : r3(P.respawnIn), shield: r3(P.shield) });
     }
     const O = this.obj;
     return { t: r3(this.t), phase: this.phase, countdown: r3(this.countdown), timeLeft: this.timeLimit > 0 ? r3(Math.max(0, this.timeLimit - this.liveT)) : null, mode: this.mode, wave: this.wave, frozen: this.frozen, lives: this.lives, remaining: this.spawnQ.length + this.aliveBots(), nextWaveIn: this.waitWave ? r3(Math.max(0, this.waitWave - this.t)) : 0,

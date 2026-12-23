@@ -49,7 +49,7 @@ export class Game {
     $('#wname').textContent = this.w.name; this.setAds(false);
   }
   zoomFor() { return clamp(78 / (this.w.adsFov || 46), 1.5, 4); }
-  setAds(on) { this.ads = on; this.vm.setADS(on); $('#b-ads').classList.toggle('act', on); this.hud.classList.toggle('ads', on); }
+  setAds(on) { if (on !== this.ads) this.audio.aim?.(on); this.ads = on; this.vm.setADS(on); $('#b-ads').classList.toggle('act', on); this.hud.classList.toggle('ads', on); }
   reload() { const m = this.me; if (m?.alive && !m.reload && m.ammo < this.w.mag && m.reserve !== 0) this.send({ t: 'reload' }); }
   swap() { if (!this.me?.alive || this.now < this.busy) return; this.slot ^= 1; this.send({ t: 'switch', slot: this.slot }); this.audio.ui?.('switch'); this.setWeapon(this.slot ? this.loadout.secondary : this.loadout.primary); }
   setPause(on, why) { if (why === 'menu') this.ownPause = on; else this.lost = on; const p = this.ownPause || this.lost; this.trigger = false; this.send({ t: 'pause', on: p, why: this.lost ? 'tracking' : 'menu' }); $('#lost').hidden = !this.lost; }
@@ -80,6 +80,7 @@ export class Game {
       case 'shot': {
         if (e.seen) { // jogador contra jogador pela câmera
           const at = id => { const t = this.vision?.tracks.find(t => t.id === id); return t && this.vision.place(t); };
+          if (mine && e.why && WHY[e.why[0]] && this.now - (this.whyT || -9) > 1.6) { this.whyT = this.now; this.banner((this.names[e.why[1]] || 'Jogador') + WHY[e.why[0]]); }
           if (!mine) { const f = at(e.by); vol.shot(e.weapon, f ? { pos: f.chest } : {}); if (f) this.fx.muzzleFlash(v3(f.chest), e.weapon); } else { const f = e.target && at(e.target); if (f) { this.vm.getMuzzleWorld(T1); this.fx.tracer(this.root.worldToLocal(T1.clone()), v3(f.chest)); this.fx.bodyHit(v3(f.chest)); } } break;
         }
         const a = v3(e.o), b = v3(e.end);
@@ -150,7 +151,9 @@ export class Game {
       Q1.fromArray(this.pose.q).invert().premultiply(Q2.fromArray(pose.q)); this.ang = [Q1.x * 2 / dt, Q1.y * 2 / dt];
       if (v < 30) this.speed = lerp(this.speed, v, Math.min(1, dt * 3)); this.pose = pose;
     }
-    if ((this.poseT += dt) > 1 / 31) { this.poseT = 0; this.send({ t: 'pose', p: this.pose.p, q: this.pose.q }, false); }
+    if ((this.poseT += dt) > (this.vision ? .25 : 1 / 31)) { this.poseT = 0; this.send({ t: 'pose', p: this.pose.p, q: this.pose.q }, false); }
+    // o estado de pausa do servidor é conferido: se a mensagem se perdeu, vai de novo
+    const mp = this.ownPause || this.lost; if (this.me && !!this.me.paused !== mp && this.last.phase !== 'ended') { if ((this.pzT = (this.pzT || 0) + dt) > 1.2) { this.pzT = 0; this.send({ t: 'pause', on: mp, why: this.lost ? 'tracking' : 'menu' }); } } else this.pzT = 0;
     if (this.last) { this.interp(dt); if (this.trigger) this.tryFire(); }
     const rc = (this.w.recoil?.recover || 8) * dt; if (this.now - this.lastShot > .07) { this.rec.p *= Math.max(0, 1 - rc); this.rec.y *= Math.max(0, 1 - rc); }
     // aproximação: segue a subida da arma até a mira; lunetas fortes trocam a arma pela ocular
@@ -231,9 +234,9 @@ export class Game {
     for (const t of this.vision.tracks) {
       if (t.n < 2) continue; const x = ps.find(p => p.id === t.id), q = this.vision.place(t); if (!x) { L.push({ id: t.k, ally: true, name: 'Pessoa', tag: 'NÃO IDENTIFICADA', hp: 1, ...q }); continue; }
       const ally = md === 'team' ? x.team === me?.team : md === 'infection' ? !!x.infected === !!me?.infected : false;
-      L.push({ id: x.id, ally, name: x.name, tag: !x.alive ? 'ABATIDO' : x.paused ? 'EM PAUSA' : x.shield > 0 ? 'PROTEGIDO' : md === 'team' ? 'EQUIPE ' + x.team : ally ? 'ALIADO' : x.infected ? 'INFECTADO' : 'HOSTIL', off: !x.alive || x.paused, hp: Math.max(0, x.hp) / x.maxHp, ...q });
+      L.push({ id: x.id, ally, name: x.name, tag: !x.alive ? 'ABATIDO' : x.paused && x.why === 'menu' ? 'EM PAUSA' : x.shield > 0 ? 'PROTEGIDO' : md === 'team' ? 'EQUIPE ' + x.team : ally ? 'ALIADO' : x.infected ? 'INFECTADO' : 'HOSTIL', off: !x.alive || x.paused && x.why === 'menu', hp: Math.max(0, x.hp) / x.maxHp, ...q });
     }
-    const h = this.vision.hit(this.aim(T1)), x = h && ps.find(p => p.id === h.id), on = !!x?.alive && L.some(l => l.id === x.id && !l.ally); if (on !== this.onT) { this.onT = on; $('#cross').classList.toggle('on', on); }
+    const h = this.vision.hit(this.aim(T1)), x = h && ps.find(p => p.id === h.id), on = !!x?.alive && !(x.paused && x.why === 'menu') && L.some(l => l.id === x.id && !l.ally); if (on !== this.onT) { this.onT = on; $('#cross').classList.toggle('on', on); }
     this.marks.update(dt, this.pose.p, L);
   }
   /* ---- HUD ---- */
@@ -272,6 +275,7 @@ export class Game {
   }
 }
 const NUL = { object: new THREE.Group(), update() { }, dispose() { }, setLOD() { }, hit() { }, die() { }, fire() { }, dead: true };
+const WHY = { paused: ' está em pausa', shield: ' está sob proteção', dead: ' já foi abatido', ally: ' é da sua equipe', conn: ' está sem sinal' };
 const XPW = { kill: 'eliminação', head: 'cabeça', headshot: 'cabeça', assist: 'assistência', wave: 'onda concluída', boss: 'chefe', win: 'vitória', objective: 'objetivo', survive: 'sobrevivência', infect: 'infecção', participation: 'participação' };
 export const MODES = {
   survival: { name: 'Sobrevivência', d: 'Ondas progressivas de inimigos.', solo: 1 }, ffa: { name: 'Duelo', d: 'Um contra um ou todos contra todos.', multi: 1 }, team: { name: 'Batalha de equipes', d: 'Equipe A contra equipe B.', multi: 1 },
