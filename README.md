@@ -11,7 +11,7 @@ Sem câmera por perto? **Treinar sem câmera** usa um ambiente virtual.
 ## Jogar contra outra pessoa (Duelo, equipes, infecção; sem bots)
 1. No primeiro celular: **Criar partida**, **Duelo**, **Abrir sala**. No segundo: QR Code ou **Entrar** e o código.
 2. Cada um toca em **Abrir a câmera** no próprio celular. Não há nada para alinhar.
-3. O anfitrião inicia. Aponte para a pessoa: a mira fica vermelha e o tiro conta.
+3. O convidado toca em **Estou pronto**; só o dono da sala inicia. Aponte para a pessoa: a mira fica vermelha e o tiro conta.
 
 Como funciona: um detector de pessoas (MediaPipe) roda no próprio celular, a imagem não sai dele. O aparelho informa quem estava na mira; o anfitrião confere cadência, munição, vida e dano. Com três ou mais jogadores, uma pessoa registra a roupa de cada um na sala de espera, apontando e tocando no nome.
 
@@ -29,7 +29,7 @@ Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o
 | Interface e identificação acima da cabeça | `js/app.js`, `js/ui/` |
 
 ## Testes
-`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/audio.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
+`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/audio.mjs`, `node test/ttk.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
 
 ## Limitações conhecidas
 - O relay de reserva cifra o tráfego com uma chave derivada do código da sala. Quem tem o código e altera o próprio programa consegue se passar por outro convidado nesse caminho. Jogue com pessoas de confiança.

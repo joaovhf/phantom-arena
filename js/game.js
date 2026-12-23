@@ -106,7 +106,7 @@ export class Game {
         const b = this.bots.get(e.target);
         if (b && !b.s.dead) { b.s.die(this.lastDir[e.target] || new THREE.Vector3(0, 0, 1)); b.dieT = this.now; }
         this.feed(e); if (mine) { this.mark('kill'); vol.kill(); if (e.head) this.local.headshots++; if (b?.cls === 'boss') this.local.bosses++; }
-        if (e.target === this.myId) { this.buzz([90, 60, 120]); this.trigger = false; }
+        if (e.target === this.myId) { $('#banner').className = ''; this.buzz([90, 60, 120]); this.trigger = false; }
         break;
       }
       case 'reload': if (e.id === this.myId) { this.setAds(false); this.vm.reload(e.dur); vol.reload(this.wid, e.dur); } break;

@@ -11,6 +11,8 @@ const DEFAULTS = { // timeLimit s, scoreLimit
 };
 const HISTORY = 0.4, PAUSE_BUDGET = 120, RECONNECT = 60, STALE = 4, RPM_TOL = 0.25, PAUSE_DELAY = 0.7, JUMP_LOCK = 0.5, ORIGIN_TOL = 0.6;
 const HP = 100, ARMOR = 50, ARMOR_DELAY = 4, ARMOR_RATE = 22, RESPAWN = 5, SPAWN_SHIELD = 2, PVP_MUL = 0.8, HEADSTART = 8;
+// duelo pela câmera: a mira encontra a pessoa com facilidade, então cada tiro tira menos vida (2 a 3 s de fogo certeiro para abater)
+const DUEL = { pistol: 9, assault: 6.5, smg: 5, carbine: 9.5, shotgun: 5.6, sniper: 52, lmg: 6.5 }, DUEL_HEAD = 1.5, DUEL_COUNT = 5;
 const hyp = Math.hypot, r3 = (v) => Math.round(v * 1000) / 1000, v3 = (a) => [r3(a[0]), r3(a[1]), r3(a[2])];
 const fin = (a, n) => Array.isArray(a) && a.length >= n && a.slice(0, n).every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1000);
 
@@ -233,10 +235,10 @@ export class Match {
       const q = this.players.get(s?.id); if (!q || q === P || q.left) continue;
       // só a pausa pedida no menu protege; celular em pé, aba trocada ou sinal ruim, não
       const no = !q.alive ? 'dead' : !q.conn ? 'conn' : !this.enemies(P, q) ? 'ally' : q.paused && q.why === 'menu' && this.wall - q.pausedAt > PAUSE_DELAY ? 'paused' : q.shield > 0 ? 'shield' : null; if (no) { why ||= [no, q.id]; continue; }
-      const t = Number.isFinite(s.d) ? Math.max(0.5, Math.min(20, s.d)) : 3, e = agg.get(q) || { dmg: 0, head: false }; let dm = wp.dmg * falloffMul(wp, t); if (s.h === true) { dm *= wp.headMul; e.head = true; } e.dmg += dm; agg.set(q, e);
+      const t = Number.isFinite(s.d) ? Math.max(0.5, Math.min(20, s.d)) : 3, e = agg.get(q) || { dmg: 0, head: false }; let dm = (DUEL[g.id] || 6) * wp.dmg / WEAPONS[g.id].dmg * falloffMul(wp, t); if (s.h === true) { dm *= DUEL_HEAD; e.head = true; } e.dmg += dm; agg.set(q, e);
     }
     const [q, a] = [...agg][0] || []; this.emit({ e: 'shot', by: P.id, weapon: g.id, seen: true, hit: q ? (a.head ? 'head' : 'torso') : null, target: q?.id || null, why: q ? null : why });
-    if (agg.size) { P.hits++; this.stats.hits++; } for (const [t, a] of agg) { if (a.head) P.heads++; this.hurtPlayer(t, a.dmg * PVP_MUL * (P.infected ? 0.6 : 1), P.id, a.head, g.id, null); }
+    if (agg.size) { P.hits++; this.stats.hits++; } for (const [t, a] of agg) { if (a.head) P.heads++; this.hurtPlayer(t, a.dmg * (P.infected ? 0.6 : 1), P.id, a.head, g.id, null); }
     return true;
   }
   jitter(d, sigma, rng) { // gaussian cone truncated at 2 sigma
@@ -401,7 +403,7 @@ export class Match {
 
   // ------------------------------------------------------------------ flow
   start() {
-    if (this.phase !== 'lobby') return; this.phase = 'countdown'; this.countdown = 3;
+    if (this.phase !== 'lobby') return; this.phase = 'countdown'; this.countdown = this.free ? DUEL_COUNT : 3;
     const H = this.humanCount(); this.lives = this.mode === 'coop' || this.mode === 'defense' ? 2 * H + 1 : this.mode === 'boss' ? 2 * H + 1 : 0;
     if (this.mode === 'objective' || this.mode === 'defense') this.placeObjective();
   }
@@ -418,7 +420,7 @@ export class Match {
     if (this.mode === 'infection') { if (ps.length >= 2) { const z = this.rng.pick(ps); z.infected = true; z.alive = false; z.respawnIn = HEADSTART; this.emit({ e: 'infect', id: z.id }); } this.streamN = ps.length >= 2 ? Math.min(2, this.maxAlive) : Math.min(3, this.maxAlive); }
     if (this.mode === 'objective') { const A = ps.some((p) => p.team === 'A'), B = ps.some((p) => p.team === 'B'); this.objPvp = A && B; if (!this.objPvp) for (const p of ps) p.team = 'A'; this.streamN = this.objPvp ? 0 : Math.min(this.maxAlive, 2 + ps.length); }
     if (this.mode === 'ffa' || this.mode === 'team') this.streamN = 0;
-    if (this.free) { this.streamN = 0; return; }
+    if (this.free) { this.streamN = 0; for (const p of ps) p.shield = SPAWN_SHIELD; return; }
     this.streamN = Math.max(this.streamN || 0, Math.min(8, this.botFill && !this.pve ? this.botFill : 0));
   }
   step(dt) {

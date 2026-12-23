@@ -64,7 +64,8 @@ export class HostServer {
       const now = performance.now(); if (now - (p.meT || -1e4) > 1000) { p.meT = now; p.meN = 0; } if (++p.meN > 20) return;
       if (m.team === 'A' || m.team === 'B') if (this.phase === 'lobby') p.team = m.team;
       if (m.loadout && this.phase === 'lobby') p.loadout = cleanLoadout(m.loadout);
-      if (m.calib) this._calib(p, m.calib);
+      if (m.calib) { this._calib(p, m.calib); if (!p.calib?.ok) p.ready = false; }
+      if (typeof m.ready === 'boolean' && this.phase !== 'live') p.ready = m.ready && !!p.calib?.ok;
       return this.lobby();
     }
     if (m.k === 'look') { // cores da roupa vistas por outro aparelho: 32 números, nenhuma imagem
@@ -98,7 +99,7 @@ export class HostServer {
       this.roster.set(p.id, p); this.byNet.set(nid, p.id);
       if (this.match && this.phase === 'live') this.match.addPlayer(this._mp(p));
     }
-    if (nid !== 'local') this._calib(p, m.calib || null); // página recarregada volta sem alinhamento
+    if (nid !== 'local') { this._calib(p, m.calib || null); if (!p.calib?.ok) p.ready = false; } // página recarregada volta sem alinhamento
     this._to(p, { k: 'welcome', id: p.id, cfg: this.cfg, map: this.map, phase: this.phase, ref: this.ref, result: this.phase === 'ended' ? this.last : undefined });
     this.lobby();
   }
@@ -110,12 +111,19 @@ export class HostServer {
     this.lobby();
   }
   lobby() {
-    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
+    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, ready: p.netId === 'local' ? !!p.calib?.ok : !!p.ready && !!p.calib?.ok, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
   }
   setCfg(c) { if (this.phase === 'live') return; Object.assign(this.cfg, c); this.lobby(); }
   setMap(map) { this.map = slim(map); this._all({ k: 'map', map: this.map }); this.lobby(); }
   /* reconhecimento automático: melhora o mapa a qualquer momento, inclusive durante a partida */
   updateMap(map) { const m = slim(map); if (this.match && this.phase === 'live' && !this.match.setMap(m)) return false; this.map = m; this._all({ k: 'map', map: m }); return true; }
+  /* só o dono da sala inicia, e só com todos prontos. Devolve o motivo quando ainda não dá. */
+  blocked() {
+    const on = [...this.roster.values()].filter(p => p.conn), w = on.filter(p => !p.calib?.ok || (p.netId !== 'local' && !p.ready)); if (this.phase === 'live') return 'A partida já começou.';
+    if (this.cfg.free && on.length < 2) return 'Falta alguém entrar na sala.'; if (w.length) return 'Falta ficar pronto: ' + w.map(p => p.name).join(', ');
+    if (this.cfg.free && on.length > 2 && on.filter(p => !p.looks?.length).length > 1) return 'Falta registrar as roupas.'; return null;
+  }
+  tryStart() { const b = this.blocked(); if (!b) this.start(); return b; }
   start() {
     if (this.phase === 'live') return;
     const map = this.map || EMPTY_MAP;
@@ -144,6 +152,6 @@ export class HostServer {
   /* posição do anfitrião para quem ainda vai se alinhar encostando o celular no dele */
   beacon(o) { for (const p of this.roster.values()) if (p.netId !== 'local' && p.conn && !p.calib?.ok) this._to(p, { k: 'hp', p: o.p, q: o.q }, false); }
   away(on) { this._all({ k: 'away', on }); } // anfitrião em segundo plano: a partida fica parada
-  toLobby() { this.phase = 'lobby'; this.match = null; for (const p of [...this.roster.values()]) if (!p.conn) this.roster.delete(p.id); this._all({ k: 'relobby' }); this.lobby(); }
+  toLobby() { this.phase = 'lobby'; this.match = null; for (const p of this.roster.values()) p.ready = false; for (const p of [...this.roster.values()]) if (!p.conn) this.roster.delete(p.id); this._all({ k: 'relobby' }); this.lobby(); }
   close() { this._all({ k: 'closed' }); setTimeout(() => this.net?.close(), 250); }
 }

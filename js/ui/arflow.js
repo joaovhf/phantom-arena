@@ -58,11 +58,9 @@ export class ARFlow {
   }
   /* sala de espera com a câmera aberta: mostra quem está sendo visto e registra roupas quando há três ou mais */
   freeLobby(L) {
-    const a = this.app, v = this.vis, on = L.players.filter(p => p.conn), oth = on.filter(p => p.id !== a.id), ok = on.length > 1 && on.every(p => p.calib?.ok), many = on.length > 2, miss = many ? on.filter(p => !p.looks?.length) : [], h = !!a.host, last = miss.length <= 1, go = ok && last;
+    const a = this.app, v = this.vis, on = L.players.filter(p => p.conn), oth = on.filter(p => p.id !== a.id), many = on.length > 2;
     v.setPeople(oth.map(p => ({ id: p.id, looks: p.looks })));
-    this.show(`<h3>${on.length < 2 ? 'Esperando alguém entrar' : !ok ? 'Aguardando os outros' : go ? 'Tudo pronto' : 'Quem é quem?'}</h3><p id="live"></p><div class="rows">${oth.map(p => `<div class="row"><b></b>${many ? `<button class="btn c" data-lk="${p.id}">${p.looks?.length ? 'Registrado' : 'Registrar'}</button>` : `<small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'pronto' : 'falta abrir a câmera'}</small>`}</div>`).join('')}</div>${many ? '<p>Aponte para a pessoa e toque no nome dela. O jogo guarda as cores da roupa para saber em quem você acertou. Basta uma pessoa fazer isso com cada um.</p>' : ''}${h ? `<button class="btn pri c" id="go" ${go ? '' : 'disabled'}>Iniciar partida</button><p>Código da sala: <b>${a.code}</b></p>` : `<p>O anfitrião inicia a partida.</p>`}<button class="btn c" id="lb">Fechar a câmera</button>`);
-    this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = oth[i].name); if ($('#go')) $('#go').onclick = () => a.host.start(); $('#lb').onclick = () => { this.wait = false; a.exitAR(); };
-    this.sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const t = v.center(); if (!t) return a.toast('Aponte a câmera para a pessoa e tente de novo.'); a.link.send({ k: 'look', id: b.dataset.lk, look: t.look }); a.toast('Roupa registrada.'); });
+    this.room2(L, { live: true, extra: many ? '<p>Aponte para cada pessoa e toque em Registrar. O jogo guarda as cores da roupa para saber em quem você acertou. Basta uma pessoa fazer isso com cada um.</p>' : '', reg: many });
     this.tick = () => { const e = $('#live'); if (!e) return; const t = v.center(), n = t && (oth.find(p => p.id === t.id)?.name || (many ? 'pessoa ainda não registrada' : 'pessoa')); const x = t ? `Vendo: ${n}, a ${t.dist.toFixed(1).replace('.', ',')} m` : v.tracks.length ? 'Pessoa fora do centro' : 'Aponte a câmera para o outro jogador'; if (e.textContent !== x) e.textContent = x; };
   }
   /* ---- alinhamento ---- */
@@ -181,11 +179,21 @@ export class ARFlow {
   /* ---- espera ---- */
   waiting() { if (!this.app.calib) { this.show('<h3>De volta à sala</h3><p>O alinhamento precisa ser refeito.</p>'); return this.app.recal(); } this.wait = true; this.onLobby(this.app.lob); }
   onLobby(L) {
-    if (!this.wait || !L || this.app.game) return; if (this.vis) return this.freeLobby(L); const a = this.app, on = L.players.filter(p => p.conn), ok = on.every(p => p.calib?.ok), h = !!a.host;
-    this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}${h && !ok && a.ref?.method === 'auto' ? '<p>Quem falta alinhar encosta o celular em cima do seu, apontando para o mesmo lado. Depois vocês andam dois passos juntos.</p>' : ''}${h ? `<p>Código da sala: <b>${a.code}</b></p>` : on.find(p => p.id === a.id)?.calib?.ok ? '' : '<p>O anfitrião refez o alinhamento. Toque em Refazer.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>`);
-    this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name);
-    if ($('#go')) $('#go').onclick = () => a.host.start();
-    $('#lb').onclick = () => { this.wait = false; a.exitAR(); }; $('#rc').onclick = () => { this.wait = false; a.recal(); };
+    if (!this.wait || !L || this.app.game) return; if (this.vis) return this.freeLobby(L); const a = this.app, h = !!a.host;
+    this.room2(L, { redo: true, extra: h && a.ref?.method === 'auto' && L.players.some(p => p.conn && !p.calib?.ok) ? '<p>Quem falta alinhar encosta o celular em cima do seu, apontando para o mesmo lado. Depois vocês andam dois passos juntos.</p>' : '' });
+  }
+  /* sala com a câmera aberta, igual em todos os modos: convidado avisa que está pronto, só o dono inicia */
+  room2(L, { live, extra = '', reg, redo }) {
+    const a = this.app, h = !!a.host, on = L.players.filter(p => p.conn), me = on.find(p => p.id === a.id), no = h ? a.host.blocked() : null, own = on.find(p => p.host), st = p => p.ready ? ['ok', p.host ? 'dono da sala' : 'pronto'] : ['no', p.calib?.ok ? 'câmera aberta, falta o OK' : p.host ? 'dono da sala, abrindo a câmera' : 'falta abrir a câmera'];
+    const title = h ? no ? 'Sua sala' : 'Todos prontos' : me?.ready ? 'Você está pronto' : 'Tudo certo para jogar?', y = this.sheet.querySelector('.panel')?.scrollTop || 0;
+    this.show(`<h3>${title}</h3>${live ? '<p id="live"></p>' : ''}<div class="rows">${on.map(p => `<div class="row"><b></b><small class="${st(p)[0]}">${st(p)[1]}</small>${reg && p !== me ? `<button class="btn c" data-lk="${p.id}">${p.looks?.length ? 'Registrado' : 'Registrar'}</button>` : ''}</div>`).join('')}</div>
+      ${h ? `<button class="btn pri c" id="go" ${no ? 'disabled' : ''}>Iniciar partida</button><p id="why"></p><p>Código da sala: <b>${a.code}</b></p>` : `<button class="btn c ${me?.ready ? '' : 'pri'}" id="rdy" ${me?.calib?.ok ? '' : 'disabled'}>${me?.ready ? 'Não estou pronto' : 'Estou pronto'}</button><p id="why"></p>`}${extra}
+      ${redo ? '<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>' : '<button class="btn c" id="lb">Fechar a câmera</button>'}`);
+    this.sheet.querySelector('.panel').scrollTop = y; this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name + (on[i] === me ? ' (você)' : ''));
+    $('#why').textContent = h ? no || 'Só você pode iniciar.' : !me?.calib?.ok ? 'O dono da sala refez o alinhamento. Toque em Refazer.' : me.ready ? `Esperando ${own?.name || 'o dono da sala'} iniciar.` : 'Toque em Estou pronto. Só o dono da sala inicia a partida.';
+    if ($('#go')) $('#go').onclick = () => { const b = a.host.tryStart(); if (b) a.toast(b); }; if ($('#rdy')) $('#rdy').onclick = () => a.link.send({ k: 'me', ready: !me?.ready });
+    $('#lb').onclick = () => { this.wait = false; a.exitAR(); }; if ($('#rc')) $('#rc').onclick = () => { this.wait = false; a.recal(); };
+    const v = this.vis; this.sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const t = v.center(); if (!t) return a.toast('Aponte a câmera para a pessoa e tente de novo.'); a.link.send({ k: 'look', id: b.dataset.lk, look: t.look }); a.toast('Roupa registrada.'); });
   }
   setMap() { }
   end() { this.wait = false; this.tick = null; this.reticle(false); const r = this.res; this.res = null; r?.(null); }

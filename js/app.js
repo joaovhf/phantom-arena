@@ -39,7 +39,7 @@ const lock = x => unlocked(x) ? '' : `Nível ${x.unlockLevel}`;
 const S = {
   home() {
     const l = level(), a = xpFor(l), b = xpFor(l + 1);
-    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 5</p></div>
+    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 6</p></div>
     <div><button class="who" data-go="profile"><span><b>${esc(P.name || 'Operador')}</b><small>Nível ${l}, ${rankOf(l)}</small></span><span class="bar"><i style="transform:scaleX(${Math.min(1, (P.xp - a) / (b - a))})"></i></span></button>
     <div class="acts"><button class="btn pri" data-go="solo">Jogar contra bots</button><button class="btn" data-go="create">Criar partida</button><button class="btn" data-go="join">Entrar</button></div>
     <div class="nav"><button data-go="armory">Arsenal</button><button data-go="gear">Equipamento</button><button data-go="settings">Ajustes</button></div></div></div>`;
@@ -52,7 +52,6 @@ const S = {
     <div class="cta"><button class="btn pri" data-act="join">Entrar na sala</button></div><p class="note">O código aparece no aparelho de quem criou a partida.</p></div>`; },
   lobby() {
     const L = app.lob, host = !!app.host, me = L?.players.find(p => p.id === app.id), tm = app.cfg.mode === 'team', ok = me?.calib?.ok;
-    const ready = L?.players.filter(p => p.conn).every(p => p.calib?.ok);
     return `<div class="page">${head('Sala', 'leave')}<div class="two"><div><div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
     <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div><p class="note">Todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi.</p></div><div>
     <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
@@ -60,8 +59,8 @@ const S = {
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
     ${host && !app.cfg.free ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'reconhecido pela câmera ao abrir'}</small></div></div>` : ''}
     <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${app.cfg.free ? 'Abrir a câmera' : ok ? 'Refazer alinhamento' : host ? 'Abrir a câmera' : 'Alinhar com o anfitrião'}</button>
-    ${host && !app.cfg.free ? `<button class="btn pri" data-act="start" ${ready ? '' : 'disabled'}>Iniciar partida</button>` : ''}</div>
-    <p class="note">${app.cfg.free ? 'Cada um abre a câmera no próprio celular. Apontou para a pessoa e atirou, o jogo reconhece o acerto. Não precisa alinhar nada.' : host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião abrir a câmera.' : ok ? 'Aguardando o anfitrião iniciar.' : L.ref.method === 'auto' ? 'Fique ao lado do anfitrião: os dois celulares vão se alinhar encostados.' : 'Use os mesmos pontos do anfitrião.'}</p></div></div></div>`;
+</div>
+    <p class="note">${app.cfg.free ? (L?.phase === 'live' ? 'A partida já começou. Abra a câmera para entrar.' : host ? 'Abra a câmera. Quando todos estiverem prontos, só você inicia a partida.' : 'Abra a câmera e toque em Estou pronto. O dono da sala inicia a partida.') : host ? 'Abra a câmera. Quando todos estiverem prontos, só você inicia a partida.' : !L?.ref ? 'Aguarde o anfitrião abrir a câmera.' : ok ? 'Aguardando o anfitrião iniciar.' : L.ref.method === 'auto' ? 'Fique ao lado do anfitrião: os dois celulares vão se alinhar encostados.' : 'Use os mesmos pontos do anfitrião.'}</p></div></div></div>`;
   },
   armory() {
     const w = app.aw ||= P.loadout.primary, W = WEAPONS[w], c = P.loadout.custom[w] ||= {}, r = resolveWeapon(w, c), on = unlocked(W);
@@ -104,7 +103,7 @@ app.go = (s) => {
   const l = P.loadout; if (app.stage) if (s === 'armory') app.stage.weapon(app.aw, l.custom[app.aw]); else if (s === 'gear') app.stage.hands(app.vm, l.primary, l.custom[l.primary], l); else app.stage.home(l);
   if (s === 'lobby') qr();
 };
-const redraw = s => { if (app.screen === s && !app.session) app.go(s); };
+const redraw = s => { if (app.screen === s && !app.session && !app.flow && !app.opening) app.go(s); }; // com a câmera abrindo, a sala não pode voltar por cima
 const inviteUrl = () => { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('sala', app.code); return u.href; };
 async function qr() { try { if (!window.qrcode) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = ok; s.onerror = no; document.head.append(s); }); const q = window.qrcode(0, 'M'); q.addData(inviteUrl()); q.make(); const e = $('#qr'); if (e) e.innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } catch (e) { console.warn(e); } }
 
@@ -138,7 +137,6 @@ const ACT = {
   }),
   async share() { const u = inviteUrl(), t = `Entre na minha partida do Phantom Arena. Código: ${app.code}`; try { if (navigator.share) await navigator.share({ title: 'Phantom Arena', text: t, url: u }); else { await navigator.clipboard.writeText(u); toast('Link copiado'); } } catch { } },
   calib: guard(async () => { const free = app.cfg.free; if (!free && !app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião abrir a câmera.'); await enterAR(free ? 'gyro' : P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
-  start() { app.cfg.free = isFree(app.cfg) && P.settings.tracking !== 'sim'; app.host.setCfg(app.cfg); app.host.start(); },
 };
 
 /* ---------- sessão / protocolo ---------- */
@@ -157,7 +155,7 @@ function onMsg(m) {
     case 'away': if (app.game) app.game.away = !!m.on; break;
     case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); if (app.game) app.game.looks = looks(m); redraw('lobby'); app.flow?.onLobby(m); break;
     case 'map': app.map = m.map; if (app.game) app.game.setMap(m.map); break;
-    case 'start': app.map = m.map; Object.assign(app.cfg, okCfg(m.cfg)); if (app.session && app.calib) play(); else toast('A partida começou. Alinhe o aparelho para entrar.'); break;
+    case 'start': app.map = m.map; Object.assign(app.cfg, okCfg(m.cfg)); if (app.session && app.calib) play(); else toast(app.cfg.free ? 'A partida começou. Abra a câmera para entrar.' : 'A partida começou. Alinhe o aparelho para entrar.'); break;
     case 'full': toast('A sala está cheia (8 jogadores).'); endAll(); break;
     case 'closed': toast('O anfitrião encerrou a sala.'); endAll(); break;
     case 'result': result(m.r); break;
@@ -181,10 +179,10 @@ const portrait = matchMedia('(orientation:portrait) and (pointer:coarse)');
 async function landscape() { try { if (!document.fullscreenElement && document.documentElement.requestFullscreen && matchMedia('(pointer:coarse)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { } try { await screen.orientation?.lock?.('landscape'); } catch { } }
 portrait.addEventListener('change', () => { if (app.game) app.game.setPause(portrait.matches || app.session.state === 'lost', 'tracking'); });
 async function enterAR(kind) {
-  await safety(); await assets();
-  if (app.session) return; if (kind === 'sim' || kind === 'gyro') landscape();
+  app.opening = true; try { await safety(); await assets(); } catch (e) { app.opening = false; app.go(app.screen); throw e; }
+  if (app.session) { app.opening = false; return; } if (kind === 'sim' || kind === 'gyro') landscape();
   $('#overlay').hidden = false; ui.hidden = true; sheet.className = ''; cancelAnimationFrame(app.raf);
-  try { app.flow = new ARFlow(app, kind); await app.flow.open(); prewarm(); } catch (e) { app.session = null; exitAR(); throw e; }
+  try { app.flow = new ARFlow(app, kind); await app.flow.open(); prewarm(); } catch (e) { app.session = null; app.opening = false; exitAR(); throw e; } finally { app.opening = false; }
 }
 async function flow() {
   const F = app.flow, ref = app.ref?.ref || 0; if (!F) return; setCalib(null);
@@ -211,7 +209,7 @@ function endAll() { const s = app.session; app.link?.close?.(); app.host?.close(
 const looks = L => Object.fromEntries((L?.players || []).filter(p => p.looks?.length).map(p => [p.id, p.looks]));
 function stopGame() { if (!app.game) return; app.offSt?.(); app.offSt = null; app.game.dispose(); app.fx?.dispose?.(); app.session?.detachViewModel(app.vm.object); app.fx = null; app.game = null; $('#hud').hidden = true; app.stage?.clear(); }
 function play() {
-  stopGame(); app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
+  stopGame(); ui.hidden = true; $('#overlay').hidden = false; app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
   s.setWorldMap(app.map); s.setOccluderDebug(P.settings.occDebug); $('#hud').hidden = false;
   const l = P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
   app.vm.setWeapon(l.secondary, l.custom[l.secondary] || {}, { instant: true }); // prepara a segunda arma na carga, não na primeira troca
