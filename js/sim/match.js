@@ -103,7 +103,7 @@ export class Match {
     if (a === b) return false;
     if (this.mode === 'ffa') return true;
     if (this.mode === 'infection') return a.infected !== b.infected;
-    if (this.pve) return false;
+    if (this.pve || (this.mode === 'objective' && !this.objPvp)) return false;
     return a.team !== b.team;
   }
   xp(P, amount, why) { P.xp += amount; const e = P.bd.get(why) || { why, n: 0, amount: 0 }; e.n++; e.amount += amount; P.bd.set(why, e); this.emit({ e: 'xp', id: P.id, amount, why }); }
@@ -325,7 +325,7 @@ export class Match {
       const s = { t, end: [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], d, hit: bt ? (bt.part === 'head' ? 'head' : 'body') : w && t === max ? 'world' : null, target: bt ? bt.P.id : null, n: !bt && w && t === max ? w.n : null, kind: !bt && w ? w.kind : undefined };
       pel.push(s); if (bt) { const e = agg.get(bt.P) || { dmg: 0, head: false }; e.dmg += dmg * (bt.part === 'head' ? 1.3 : 1); e.head = e.head || bt.part === 'head'; agg.set(bt.P, e); }
     }
-    main = pel.find((s) => s.target) || pel[0]; const m = Math.min(0.55, main.t * 0.8), mo = [o[0] + main.d[0] * m, o[1] + main.d[1] * m, o[2] + main.d[2] * m];
+    main = pel.find((s) => s.target) || pel[0]; const m = pel.length > 1 ? 0 : Math.min(0.55, main.t * 0.8) /* pellets share the true origin */, mo = [o[0] + main.d[0] * m, o[1] + main.d[1] * m, o[2] + main.d[2] * m];
     const ev = { e: 'shot', by: b.id, weapon: b.weapon, o: v3(mo), end: v3(main.end), hit: main.hit, target: main.target, n: main.n ? v3(main.n) : null, kind: main.kind };
     if (pel.length > 1) ev.pellets = pel.map((s) => ({ end: v3(s.end), hit: s.hit, n: s.n ? v3(s.n) : null, kind: s.kind, target: s.target }));
     this.emit(ev); if (agg.size) this.stats.botHits++;
@@ -371,7 +371,7 @@ export class Match {
   // ------------------------------------------------------------------ flow
   start() {
     if (this.phase !== 'lobby') return; this.phase = 'countdown'; this.countdown = 3;
-    const H = this.humanCount(); this.lives = this.mode === 'coop' || this.mode === 'defense' ? 2 * H + 1 : this.mode === 'boss' ? 2 * H : 0;
+    const H = this.humanCount(); this.lives = this.mode === 'coop' || this.mode === 'defense' ? 2 * H + 1 : this.mode === 'boss' ? 2 * H + 1 : 0;
     if (this.mode === 'objective' || this.mode === 'defense') this.placeObjective();
   }
   placeObjective() {

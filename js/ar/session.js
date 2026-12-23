@@ -444,7 +444,7 @@ class GyroSession extends BaseSession {
     this.camera.position.lerp(this._pos, 1 - Math.exp(-dt * 9)); this.camera.updateMatrixWorld(true);
     this._meanLight(this.video, t);
     if (this._hidden || this._camDead || this.paused) return;
-    this._set(performance.now() - this._lastEv > 2500 ? 'lost' : 'limited', performance.now() - this._lastEv > 2500 ? 'sensor parado' : 'só rotação');
+    this._set(performance.now() - this._lastEv > 5000 ? 'lost' : 'limited', performance.now() - this._lastEv > 5000 ? 'sensor parado' : 'só rotação');
   }
   setCameraHeight(h) { this.cameraHeight = THREE.MathUtils.clamp(h, 0.4, 2.3); this._pos.y = this.floorY + this.cameraHeight; this.camera.position.y = this._pos.y; this.camera.updateMatrixWorld(true); }
   setTrackingScale(k) { // rotation only: every floor distance is proportional to the camera height

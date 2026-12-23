@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createARSession, createReticle } from '../ar/session.js';
 import { Calibrator } from '../ar/calibration.js';
 import { RoomMapper, KINDS } from '../ar/mapper.js';
+import { World } from '../sim/world.js';
 import { SAMPLE_MAPS } from '../sim/maps.js';
 import { profile as P, save } from '../profile.js';
 const $ = s => document.querySelector(s), m2 = v => v.toFixed(2).replace('.', ',') + ' m';
@@ -88,7 +89,7 @@ export class ARFlow {
         <button class="btn c" id="fin">Concluir: ${n} ${n === 1 ? 'parede' : 'paredes'}, ${b} ${b === 1 ? 'objeto' : 'objetos'}</button>`);
         this.sheet.querySelectorAll('[data-t]').forEach(e => e.onclick = () => { if (tool === 'wall') M.endChain(); tool = e.dataset.t; draw(); }); this.sheet.querySelectorAll('[data-kd]').forEach(e => e.onclick = () => { kind = e.dataset.kd; draw(); });
         $('#tap').onclick = () => { const r = tool === 'wall' ? M.addWallPoint() : tool === 'door' ? M.addDoor() : tool === 'box' ? M.addBox(undefined, { kind }) : M.addColumn(); if (r.ok) this.app.audio.ui('click'); draw(r.error || (r.closed ? 'Sala fechada. Marque as portas e os móveis.' : r.wall && r.length ? `Parede de ${m2(r.length)}.` : r.pending ? 'Agora o próximo ponto.' : '')); };
-        $('#un').onclick = () => { M.undo(); draw(); }; $('#fin').onclick = () => { M.endChain(); done(M.toMap()); };
+        $('#un').onclick = () => { M.undo(); draw(); }; $('#fin').onclick = () => { M.endChain(); const v = M.toMap(), W = new World(v); if (W.cellArea && W.cellArea(W.mainComp) < 3) return draw('Sobrou pouco espaço livre para os inimigos (menos de 3 m²). Corrija as marcações ou use o espaço aberto.'); done(v); };
         if ($('#ec')) $('#ec').onclick = () => { if (M.s.chain.length > 2) { const r = M.closeLoop(); draw(r.error || 'Sala fechada. Marque as portas e os móveis.'); } else { M.endChain(); draw(); } };
         if ($('#au')) $('#au').onclick = () => { const r = M.addAutoPlanes(); draw(r.walls + r.boxes ? `Encontrados: ${r.walls} paredes e ${r.boxes} superfícies. Confira o contorno.` : 'Nenhuma superfície encontrada ainda. Mostre as paredes à câmera e tente de novo.'); };
         if ($('#cl')) $('#cl').onclick = () => { M.clear(); draw(); };

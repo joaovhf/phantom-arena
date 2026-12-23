@@ -80,7 +80,8 @@ export class Game {
           const bot = this.botAt(e.by); if (bot) { bot.fire?.(); bot.muzzleWorld?.(a); this.root.worldToLocal(a); this.fx.muzzleFlash(a, e.weapon); }
           vol.shot(e.weapon, { pos: e.o }); this.arc(e.o, 'near'); this.fx.tracer(a, b);
         } else if (Math.random() < .5) { this.vm.getMuzzleWorld(a); this.root.worldToLocal(a); this.fx.tracer(a, b); }
-        if (e.hit === 'world') { const h = this.world.raycast(e.o, v3(e.end).sub(v3(e.o)).normalize().toArray(), 40); this.fx.impact(b, h ? v3(h.n) : new THREE.Vector3(0, 1, 0), h?.kind); }
+        if (e.pellets) { for (const q of e.pellets) { const z = v3(q.end); q.hit === 'world' ? this.fx.impact(z, q.n ? v3(q.n) : new THREE.Vector3(0, 1, 0), q.kind) : q.hit && this.fx.bodyHit(z); } break; }
+        if (e.hit === 'world') { this.fx.impact(b, e.n ? v3(e.n) : new THREE.Vector3(0, 1, 0), e.kind); }
         else if (e.hit) this.fx.bodyHit(b);
         break;
       }
@@ -210,13 +211,13 @@ export class Game {
     x.style.transform = `translate(${(-Math.tan(this.rec.y) * f).toFixed(1)}px,${(-Math.tan(this.rec.p) * f).toFixed(1)}px)`;
     const spread = (this.ads ? this.w.spreadAds : this.w.spreadHip) || .01; x.style.setProperty('--g', clamp(spread * f + this.rec.p * 160, 4, 46).toFixed(1) + 'px');
     const t = Math.max(0, Math.ceil(s.timeLeft ?? 0)); this.set('time', s.timeLeft == null || !isFinite(s.timeLeft) ? '' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
-    const md = this.cfg.mode; this.set('score', md === 'team' ? `A ${s.scores.A}  ·  ${s.scores.B} B` : md === 'survival' ? `Onda ${s.wave || 1}  ·  ${m?.kills ?? 0} elim.` : `${m?.kills ?? 0} elim.  ·  ${m?.deaths ?? 0} baixas`);
+    const md = this.cfg.mode; this.set('score', md === 'team' ? `A ${s.scores.A}  ·  ${s.scores.B} B` : md === 'survival' ? (s.nextWaveIn > 0 ? `Próxima onda em ${Math.ceil(s.nextWaveIn)} s` : `Onda ${s.wave || 1}  ·  restam ${s.remaining ?? 0}`) : `${m?.kills ?? 0} elim.  ·  ${m?.deaths ?? 0} baixas`);
     if (s.phase === 'countdown') { this.cd = 1; const n = Math.ceil(s.countdown); this.set('count', n > 0 ? n : ''); } else if (this.cd) { this.cd = 0; this.set('count', ''); this.banner(MODES[md]?.name || 'Combate', 'Mova-se devagar'); }
     if (m) {
       const h = Math.max(0, m.hp / m.maxHp); this.set('hpn', Math.ceil(m.hp)); $('#hpb').style.transform = `scaleX(${h})`; $('#arb').style.transform = `scaleX(${m.maxArmor ? m.armor / m.maxArmor : 0})`; this.hud.classList.toggle('low', h < .35);
       this.set('ammo', this.ammo ?? m.ammo); this.set('resv', m.reserve == null || m.reserve < 0 || !isFinite(m.reserve) ? '∞' : m.reserve);
       this.set('team', md === 'team' ? 'Equipe ' + m.team : m.infected ? 'Infectado' : m.shield > 0 ? 'Protegido' : '');
-      $('#down').hidden = m.alive; if (!m.alive) this.set('downt', m.respawnIn > 0 ? 'Retorno em ' + Math.ceil(m.respawnIn) + ' s. Fique parado.' : 'Você foi neutralizado');
+      $('#down').hidden = m.alive; if (!m.alive) this.set('downt', m.respawnIn > 0 ? 'Retorno em ' + Math.ceil(m.respawnIn) + ' s. Fique parado.' : s.lives === 0 ? 'Sem vidas restantes' : 'Retorno na próxima onda');
       $('#rel').style.transform = `scaleX(${m.reload ? clamp(m.reload, 0, 1) : 0})`;
     }
     this.hurt = Math.max(0, (this.hurt || 0) - dt * 1.6); $('#hurt').style.opacity = this.hurt;
@@ -238,7 +239,7 @@ export class Game {
   }
 }
 const NUL = { object: new THREE.Group(), update() { }, dispose() { }, setLOD() { }, hit() { }, die() { }, fire() { }, dead: true };
-const XPW = { kill: 'eliminação', head: 'cabeça', headshot: 'cabeça', assist: 'assistência', wave: 'onda concluída', boss: 'chefe', win: 'vitória', objective: 'objetivo', survive: 'sobrevivência' };
+const XPW = { kill: 'eliminação', head: 'cabeça', headshot: 'cabeça', assist: 'assistência', wave: 'onda concluída', boss: 'chefe', win: 'vitória', objective: 'objetivo', survive: 'sobrevivência', infect: 'infecção', participation: 'participação' };
 export const MODES = {
   survival: { name: 'Sobrevivência', d: 'Ondas progressivas de inimigos.', solo: 1 }, ffa: { name: 'Todos contra todos', d: 'Cada um por si.', multi: 1 }, team: { name: 'Batalha de equipes', d: 'Equipe A contra equipe B.', multi: 1 },
   coop: { name: 'Cooperativo', d: 'Juntos contra os bots.', multi: 1 }, boss: { name: 'Caça ao chefe', d: 'Um alvo blindado e sua escolta.', solo: 1, multi: 1 },

@@ -4,7 +4,7 @@ export const RANKS = ['Recruta', 'Soldado', 'Cabo', '3º Sargento', '2º Sargent
 export const xpFor = l => Math.round(280 * Math.pow(l - 1, 1.55)); // XP total para alcançar o nível l
 export const levelOf = xp => { let l = 1; while (l < 50 && xp >= xpFor(l + 1)) l++; return l; };
 export const rankOf = l => RANKS[Math.min(RANKS.length - 1, Math.floor((l - 1) / 2))];
-export const UNIFORMS = [{ id: 'olive', name: 'Oliva', unlockLevel: 1 }, { id: 'coyote', name: 'Coyote', unlockLevel: 2 }, { id: 'urban', name: 'Cinza urbano', unlockLevel: 4 }, { id: 'navy', name: 'Azul naval', unlockLevel: 6 }];
+export const UNIFORMS = [{ id: 'olive', name: 'Oliva', unlockLevel: 1 }, { id: 'coyote', name: 'Coyote', unlockLevel: 2 }, { id: 'grey', name: 'Cinza urbano', unlockLevel: 4 }, { id: 'navy', name: 'Azul naval', unlockLevel: 6 }];
 export const ACH = [
   ['first', 'Primeiro contato', 'Elimine 1 adversário', s => s.kills >= 1], ['k50', 'Veterano', 'Elimine 50 adversários', s => s.kills >= 50],
   ['k250', 'Ás de combate', 'Elimine 250 adversários', s => s.kills >= 250], ['hs25', 'Precisão cirúrgica', '25 acertos na cabeça fatais', s => s.headshots >= 25],
@@ -27,7 +27,7 @@ export const level = () => levelOf(p.xp);
 export const unlocked = x => (x?.unlockLevel || 1) <= level();
 export function record({ mode, result, me, multi, wave, local, dur }) {
   const before = level(), r = result.players?.find(x => x.id === me) || {}, s = p.stats;
-  const won = !!r.won || result.winner === me || (r.team && result.winner === r.team) || result.winner === 'players';
+  const won = !!r.won || result.winner === me || (r.team && result.winner === r.team) || result.winner === 'players' || (result.winner === 'infected' && !!r.infected) || (result.winner === 'survivors' && r.infected === false);
   const xp = Math.max(0, Math.min(5000, Math.round(r.xp || 0)));
   p.xp += xp; s.matches++; s.wins += won ? 1 : 0; s.kills += r.kills | 0; s.deaths += r.deaths | 0; s.assists += r.assists | 0;
   s.headshots += local.headshots | 0; s.shots += local.shots | 0; s.hits += local.hits | 0; s.bosses += local.bosses | 0; s.time += dur | 0; if (multi) s.mp++;

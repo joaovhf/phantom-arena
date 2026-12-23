@@ -46,7 +46,7 @@ const S = {
   },
   solo() { return `<div class="page">${head('Contra bots')}${modes('solo')}<p class="lab">Dificuldade</p>${seg('difficulty', DIFF.map((n, i) => [i, n]), app.cfg.difficulty)}${time()}
     <div class="cta"><button class="btn pri" data-act="solo-ar" ${app.caps.camera && app.caps.secure ? '' : 'disabled'}>Jogar com a câmera</button><button class="btn" data-act="solo-sim">Treinar sem câmera</button></div>${capNote()}</div>`; },
-  create() { return `<div class="page">${head('Criar partida')}${name()}${modes('multi')}<p class="lab">Dificuldade dos bots</p>${seg('difficulty', DIFF.map((n, i) => [i, n]), app.cfg.difficulty)}${time()}
+  create() { return `<div class="page">${head('Criar partida')}${name()}${modes('multi')}<p class="lab">Dificuldade dos bots</p>${seg('difficulty', DIFF.map((n, i) => [i, n]), app.cfg.difficulty)}${['ffa', 'team', 'infection', 'objective'].includes(app.cfg.mode) ? `<p class="lab">Bots na partida</p>${seg('bots', [[0, 'Nenhum'], [2, '2'], [4, '4'], [6, '6']], app.cfg.bots || 0)}` : ''}${time()}
     <div class="cta"><button class="btn pri" data-act="host">Abrir sala</button></div><p class="note">Partidas presenciais: todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi. Este aparelho será o anfitrião. Mantenha o jogo aberto nele.</p></div>`; },
   join() { return `<div class="page">${head('Entrar em partida')}${name()}<p class="lab">Código da sala</p><input class="fld code" id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(app.code || '')}">
     <div class="cta"><button class="btn pri" data-act="join">Entrar na sala</button></div><p class="note">O código aparece no aparelho de quem criou a partida.</p></div>`; },
@@ -89,7 +89,7 @@ const S = {
     <p class="lab">Altura do celular ao jogar</p>${seg('s-height', [[1.2, '1,20 m'], [1.35, '1,35 m'], [1.45, '1,45 m'], [1.6, '1,60 m']], s.height)}<p class="lab">Qualidade gráfica</p>${seg('s-quality', [['auto', 'Automática'], ['low', 'Baixa'], ['mid', 'Média'], ['high', 'Alta']], s.quality)}
     <p class="lab">Volume</p>${seg('s-volume', [[0, 'Mudo'], [.4, 'Baixo'], [.8, 'Médio'], [1, 'Alto']], s.volume)}<p class="lab">Vibração</p>${seg('s-haptics', [['1', 'Ligada'], ['', 'Desligada']], s.haptics ? '1' : '')}<p class="lab">Contorno dos obstáculos na partida</p>${seg('s-occDebug', [['1', 'Mostrar'], ['', 'Ocultar']], s.occDebug ? '1' : '')}
     <p class="lab">Privacidade</p><p class="note">A imagem da câmera é processada só neste aparelho. Nada é gravado nem enviado. Entre os aparelhos circulam apenas posição, disparos, vida, pontuação e o mapa simplificado do ambiente. O progresso fica salvo neste navegador.</p>
-    <p class="lab">Créditos</p><p class="note"><a href="assets/CREDITS.md" target="_blank" style="color:inherit">Modelos, sons e bibliotecas</a></p></div>`;
+    <p class="lab">Créditos</p><p class="note"><a href="assets/CREDITS.md" target="_blank" style="color:inherit">Modelos, sons e bibliotecas</a>. Rastreamento visual: XR Engine © 2026 Niantic Spatial, Inc., <a href="vendor/xr8/LICENSE" target="_blank" style="color:inherit">licença e isenção de garantias</a>.</p></div>`;
   },
 };
 const modes = k => `<p class="lab">Modo</p><div class="opts">${Object.entries(MODES).filter(([, m]) => m[k]).map(([id, m]) => `<button class="opt ${app.cfg.mode === id ? 'sel' : ''}" data-set="mode" data-v="${id}"><b>${m.name}</b><small>${m.d}</small></button>`).join('')}</div>`;
@@ -117,7 +117,7 @@ ui.addEventListener('click', e => {
     if (set === 'aw') app.aw = v; else if (set.startsWith('att-')) P.loadout.custom[app.aw][set.slice(4)] = v;
     else if (set.startsWith('s-')) { const k = set.slice(2); P.settings[k] = ['height', 'volume'].includes(k) ? +v : ['haptics', 'occDebug'].includes(k) ? !!v : v; if (app.audio) app.audio.volume = P.settings.volume; fit(); }
     else if (['gloves', 'uniform'].includes(set)) P.loadout[set] = v; else if (set === 'watch') P.loadout.watch = !!v;
-    else app.cfg[set] = ['difficulty', 'timeLimit'].includes(set) ? +v : v;
+    else app.cfg[set] = ['difficulty', 'timeLimit', 'bots'].includes(set) ? +v : v;
     save(); app.go(app.screen);
   }
 });

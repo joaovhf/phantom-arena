@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
 const N = ['Pelvis', 'L_Thigh', 'R_Thigh', 'L_UpperArm', 'R_UpperArm', 'Neck', 'HeadC', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot', 'L_Toe0', 'R_Toe0'];
-const RAD = [.13, .1, .1, .1, .1, .1, .115, .055, .055, .04, .04, .07, .07, .06, .06, .03, .03];
+const RAD = [.13, .1, .1, .1, .1, .11, .12, .055, .055, .045, .045, .07, .07, .06, .06, .03, .03];
 const id = n => N.indexOf(n);
 const LINK = [ // a, b, stiffness, min ratio (absent = rigid)
   ['Pelvis', 'L_Thigh'], ['Pelvis', 'R_Thigh'], ['L_Thigh', 'R_Thigh'], ['L_UpperArm', 'R_UpperArm'], ['Neck', 'L_UpperArm'], ['Neck', 'R_UpperArm'],
-  ['Pelvis', 'Neck', 1, .86], ['L_Thigh', 'L_UpperArm', 1, .74], ['R_Thigh', 'R_UpperArm', 1, .74], ['L_Thigh', 'R_UpperArm', 1, .8], ['R_Thigh', 'L_UpperArm', 1, .8],
-  ['Neck', 'HeadC'], ['HeadC', 'L_UpperArm', 1, .72], ['HeadC', 'R_UpperArm', 1, .72], ['HeadC', 'Pelvis', 1, .84],
+  ['Pelvis', 'Neck', 1, .96], ['L_Thigh', 'L_UpperArm', 1, .88], ['R_Thigh', 'R_UpperArm', 1, .88], ['L_Thigh', 'R_UpperArm', 1, .9], ['R_Thigh', 'L_UpperArm', 1, .9],
+  ['Neck', 'HeadC'], ['HeadC', 'L_UpperArm', 1, .84], ['HeadC', 'R_UpperArm', 1, .84], ['HeadC', 'Pelvis', 1, .935],
   ['L_UpperArm', 'L_Forearm'], ['R_UpperArm', 'R_Forearm'], ['L_Forearm', 'L_Hand'], ['R_Forearm', 'R_Hand'],
   ['L_Thigh', 'L_Calf'], ['R_Thigh', 'R_Calf'], ['L_Calf', 'L_Foot'], ['R_Calf', 'R_Foot'], ['L_Foot', 'L_Toe0'], ['R_Foot', 'R_Toe0'],
   ['L_Calf', 'L_Toe0', .5, .82], ['R_Calf', 'R_Toe0', .5, .82]];
@@ -57,10 +57,9 @@ export class Ragdoll {
     for (let it = 0; it < 8; it++) {
       for (const [a, b, l, k, mn] of this.L) solve(a, b, mn, l, k); for (const [a, b, mn, mx] of this.M) solve(a, b, mn, mx, .6);
       if (it < 2 && tone > 0) for (const [a, b, l] of this.tone) solve(a, b, l, l, tone);
-      for (const s of [0, 1]) { // knees only bend forward, elbows only backward (hinge direction)
+      for (const s of [0, 1]) { // knees only bend forward
         const f = t2.crossVectors(t3.subVectors(this.p[2], this.p[1]), v.subVectors(this.p[5], this.p[0])).normalize(); // body back direction (+Z when upright)
         const H = this.p[1 + s], K = this.p[11 + s], F = this.p[13 + s]; v.addVectors(H, F).multiplyScalar(.5).sub(K).negate(); let d = v.dot(f) + .012; if (d > 0) { K.addScaledVector(f, -d * .5); H.addScaledVector(f, d * .25); F.addScaledVector(f, d * .25); }
-        const U = this.p[3 + s], E = this.p[7 + s], W = this.p[9 + s]; v.addVectors(U, W).multiplyScalar(.5).sub(E).negate(); d = v.dot(f) - .008; if (d < 0) { E.addScaledVector(f, -d * .4); U.addScaledVector(f, d * .1); W.addScaledVector(f, d * .3); }
         const T = this.p[15 + s]; v.subVectors(T, F); d = v.dot(f) - .05; if (d > 0 && this.p[13 + s].y > .2) T.addScaledVector(f, -d * .3);
       }
       for (let i = 0; i < this.p.length; i++) this.collide(i, .16);
@@ -82,7 +81,8 @@ export class Ragdoll {
     seg(I.Head, I.Spine2, 5, 6, this.d0.h); dq[I.Neck].copy(cd).slerp(dq[I.Head], .5);
     for (const [s, k] of [['L_', 0], ['R_', 1]]) {
       const D = (this.d0.l[s] ??= { ua: V().subVectors(X[I[s + 'Forearm']], X[I[s + 'UpperArm']]), fa: V().subVectors(X[I[s + 'Hand']], X[I[s + 'Forearm']]), th: V().subVectors(X[I[s + 'Calf']], X[I[s + 'Thigh']]), ca: V().subVectors(X[I[s + 'Foot']], X[I[s + 'Calf']]), ft: V().subVectors(X[I[s + 'Toe0']], X[I[s + 'Foot']]) });
-      dq[I[s + 'Clavicle']].copy(cd); seg(I[s + 'UpperArm'], I.Spine2, 3 + k, 7 + k, D.ua); seg(I[s + 'Forearm'], I[s + 'UpperArm'], 7 + k, 9 + k, D.fa); dq[I[s + 'Hand']].copy(dq[I[s + 'Forearm']]);
+      dq[I[s + 'Clavicle']].copy(cd); seg(I[s + 'UpperArm'], I.Spine2, 3 + k, 7 + k, D.ua); seg(I[s + 'Forearm'], I[s + 'UpperArm'], 7 + k, 9 + k, D.fa); const hd = dq[I[s + 'Hand']].copy(dq[I[s + 'Forearm']]);
+      { D.hf ??= V().subVectors(X[I[s + 'Finger22']], X[I[s + 'Hand']]).multiplyScalar(1.15); const e = D.hf.clone().applyQuaternion(hd), L = e.length(), lo = .02 - p[9 + k].y; if (e.y < lo) { const n = e.clone(); n.y = lo; const f = Math.sqrt(Math.max(1e-4, L * L - lo * lo)) / (Math.hypot(e.x, e.z) || 1e-3); n.x *= f; n.z *= f; hd.premultiply(Q().setFromUnitVectors(e.normalize(), n.normalize())); } } // hands lie on the floor instead of sinking
       seg(I[s + 'Thigh'], I.Pelvis, 1 + k, 11 + k, D.th); seg(I[s + 'Calf'], I[s + 'Thigh'], 11 + k, 13 + k, D.ca); seg(I[s + 'Foot'], I[s + 'Calf'], 13 + k, 15 + k, D.ft); dq[I[s + 'Toe0']].copy(dq[I[s + 'Foot']]);
       for (let f = 0; f < 5; f++) for (const e of ['', '1', '2']) dq[I[s + 'Finger' + f + e]].copy(dq[I[s + 'Hand']]);
     }

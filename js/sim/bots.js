@@ -21,7 +21,7 @@ export const CLASSES = {
   hunter: { hp: 110, weapon: 'shotgun', speed: 1.1, range: [1.5, 2.4, 5], agg: 0.85, cov: 0.6, flank: 0.85, burst: [1, 1], acc: 1 },
   heavy: { hp: 220, weapon: 'lmg', speed: 0.8, range: [2, 5, 12], agg: 0.75, cov: 0.35, flank: 0.05, burst: [6, 11], acc: 1.25 },
   commander: { hp: 140, weapon: 'carbine', speed: 0.96, range: [2.5, 6, 12], agg: 0.3, cov: 1.2, flank: 0.1, burst: [2, 4], acc: 0.9 },
-  boss: { hp: 2200, weapon: 'lmg', speed: 0.78, range: [2, 4, 12], agg: 0.95, cov: 0.1, flank: 0.05, burst: [8, 14], acc: 1.2 },
+  boss: { hp: 1700, weapon: 'lmg', speed: 0.78, range: [2, 4, 12], agg: 0.95, cov: 0.1, flank: 0.05, burst: [8, 14], acc: 1.2 },
 };
 // per-bullet damage used by bots before difficulty scaling (kept apart from player weapon damage so TTK stays fair)
 const BOT_DMG = { smg: 13, assault: 16, carbine: 21, sniper: 60, shotgun: 7, lmg: 15, pistol: 16 };
@@ -40,7 +40,7 @@ export class Bot {
     this.scale = cls === 'boss' ? 1.12 : 1;
     this.x = x; this.z = z; this.vx = 0; this.vz = 0; this.yaw = this.aimYaw = yaw; this.yawV = 0; this.aimPitch = 0;
     this.crouch = 0; this.lean = 0; this.wantCrouch = 0; this.wantLean = 0;
-    this.maxHp = this.hp = Math.round(this.C.hp * this.D.hp + (cls === 'boss' ? 1400 * (M.humanCount() - 1) : 0));
+    this.maxHp = this.hp = Math.round(this.C.hp * this.D.hp + (cls === 'boss' ? 1200 * (M.humanCount() - 1) : 0));
     this.alive = true; this.weapon = this.C.weapon; this.wp = WEAPONS[this.weapon];
     this.ammo = this.wp.mag; this.reloadT = 0;
     this.state = 'patrol'; this.act = null; this.path = null; this.pi = 0; this.speedMode = 'walk';

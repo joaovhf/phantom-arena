@@ -120,8 +120,8 @@ export function createSoldier({ cls = 'assault', weapon = 'assault', team = null
       l.y = B[I[S + 'Foot']].y + f.h; if (heel < 0) { v2.copy(Rs.toe).applyAxisAngle(v1.set(1, 0, 0), heel); v3.copy(Rs.toe).sub(v2); l.y += v3.y; v3.y = 0; v3.applyAxisAngle(UP, fy); l.add(v3); } f.lw = damp(f.lw || 0, f.planted && pit < 0 ? 1 : 0, 30, dt); if (f.lw > .01 && pit < 0) { const z = Rs.toe.z - (Rs.toe.y * Math.sin(pit) + Rs.toe.z * Math.cos(pit)); l.add(v3.set(0, 0, z * f.lw).applyAxisAngle(UP, fy)); } ank.push(l);
     }
     const cx = (ank[0].x + ank[1].x) / 2, cz = (ank[0].z + ank[1].z) / 2;
-    hp.x = lerp(cx * .85, ff.hip.x * .8, m) + st.lean * .07; hp.z = lerp(cz * .85, ff.hip.z * .4, m) + cr * .03;
-    let y = base + ff.hip.y * lerp(.3, .8, m) - .008 - cr * (.44 - .05 * m) - hit.y0; const by = y;
+    hp.x = lerp(cx * .85, ff.hip.x * .8, m) + st.lean * .07; hp.z = lerp(cz * .85, ff.hip.z * .4, m) + cr * .03 + (1 - m) * (1 - cr) * .03 * D;
+    let y = base + ff.hip.y * lerp(.08, .8, m) - .006 - cr * (.44 - .05 * m) - hit.y0; const by = y;
     // legs must reach both planted feet
     for (let k = 0; k < 2; k++) { const S = k ? 'R_' : 'L_', o = v1.copy(R.off[I[S + 'Thigh']]).applyQuaternion(W[I.Pelvis]), L = (R.s[S].lt + R.s[S].lc) * .992, dx = hp.x + o.x - ank[k].x, dz = hp.z + o.z - ank[k].z, h = Math.sqrt(Math.max(.05, L * L - dx * dx - dz * dz)); y = Math.min(y, ank[k].y + h - o.y); }
     st.py = st.py == null ? y : y < st.py ? lerp(st.py, y, 1 - Math.exp(-dt * 40)) : damp(st.py, y, 16, dt); hp.y = Math.min(st.py, y + .01);
@@ -132,14 +132,14 @@ export function createSoldier({ cls = 'assault', weapon = 'assault', team = null
     }
     // chest: bladed toward the target when the weapon is up, following the hips when moving low
     const pistol = gunId === 'pistol', blade = pistol ? -.08 : -.42, ay = st.aim;
-    const up = aimQ.identity(); ypr(up, ay + blade, st.apit * .55 - .1 - cr * .06 - run * .1); const lo = ypr(q3, lerp(ay * .6, st.hipYaw * .45 + ay * .3, m) - .16, -.08 - run * .16 - cr * .12);
+    const up = aimQ.identity(); ypr(up, ay + blade, st.apit * .55 - .2 + cr * .06 - run * .1); const lo = ypr(q3, lerp(ay * .6, st.hipYaw * .45 + ay * .3, m) - .16, -.08 - run * .16 - cr * .12);
     C2.copy(lo).slerp(up, D); q1.identity().slerp(ff.q[CQ.sp2], m * lerp(.75, .3, D)); C2.multiply(q1);
     // hit flinch, recoil, lean, breathing (applied in the character frame)
     const hr = Math.hypot(hit.x, hit.z); if (hr > 1e-4) C2.premultiply(q1.setFromAxisAngle(v1.set(hit.z / hr, 0, -hit.x / hr), Math.min(.6, hr))); C2.premultiply(q1.setFromAxisAngle(UP, hit.tw - rec.p * .25));
     C2.multiply(q1.setFromAxisAngle(v1.set(1, 0, 0), rec.p * .55 + breathe)); if (Math.abs(st.lean) > .001) C2.premultiply(q1.setFromAxisAngle(v1.set(-Math.sin(ay), 0, -Math.cos(ay)), st.lean * .4));
     const sp = W[I.Pelvis]; W[I.Spine].slerpQuaternions(sp, C2, .34); W[I.Spine1].slerpQuaternions(sp, C2, .7); W[I.Spine2].copy(C2);
     fk(I.Spine); fk(I.Spine1); fk(I.Spine2); fk(I.Neck);
-    const scan = st.low * (1 - run) * Math.sin(st.look + st.t * .55) * .4; ypr(headQ, ay + scan - .04 * D * !pistol, st.apit * .9 - .02 - .05 * D, 0); if (!pistol) headQ.multiply(q1.setFromAxisAngle(v1.set(0, 0, 1), -.2 * D)); headQ.premultiply(q1.setFromAxisAngle(v1.set(-Math.sin(ay), 0, -Math.cos(ay)), st.lean * .22));
+    const scan = st.low * (1 - run) * Math.sin(st.look + st.t * .55) * .4; ypr(headQ, ay + scan - .04 * D * !pistol, st.apit * .9 - .02 - .1 * D, 0); if (!pistol) headQ.multiply(q1.setFromAxisAngle(v1.set(0, 0, 1), -.2 * D)); headQ.premultiply(q1.setFromAxisAngle(v1.set(-Math.sin(ay), 0, -Math.cos(ay)), st.lean * .22));
     const hh = Math.hypot(hit.hx, hit.hz); if (hh > 1e-4) headQ.premultiply(q1.setFromAxisAngle(v1.set(hit.hz / hh, 0, -hit.hx / hh), Math.min(.8, hh)));
     W[I.Neck].slerpQuaternions(C2, headQ, .5); if (D > .01 && !pistol) W[I.Neck].premultiply(q1.setFromAxisAngle(v1.set(-Math.cos(ay), 0, Math.sin(ay)), .2 * D)); // chin goes to the stock
     fk(I.Head); W[I.Head].copy(headQ);
@@ -158,7 +158,7 @@ export function createSoldier({ cls = 'assault', weapon = 'assault', team = null
     if (pistol) { const ext = v3.set(.02, -.055, -.5).applyQuaternion(aimQ).add(eye); wp.copy(v4.set(.03, -.3, -.24).applyQuaternion(C2).add(X[I.Neck])).lerp(ext, D * (1 - .5 * st.rk)); if (D > .99 && st.rk < .01) wp.sub(v4.copy(gd.sight).applyQuaternion(wq)).add(v4.set(0, .055 - 0, 0).applyQuaternion(wq)); }
     else {
       const pocket = v3.set(-.055, -.005, -.095).applyQuaternion(C2).add(sh), a = v4.copy(gd.stock).applyQuaternion(wq); wp.copy(pocket).sub(a); // stock end at the pocket
-      const dl = v5.copy(gd.sight).applyQuaternion(wq).add(wp).sub(eye).negate(); H0.set(0, 0, -1).applyQuaternion(wq); dl.addScaledVector(H0, -dl.dot(H0)); wp.addScaledVector(dl, .62 * D * (1 - st.rk));
+      const dl = v5.copy(gd.sight).applyQuaternion(wq).add(wp).sub(eye).negate(); H0.set(0, 0, -1).applyQuaternion(wq); dl.addScaledVector(H0, -dl.dot(H0)); wp.addScaledVector(dl, .8 * D * (1 - st.rk));
       wp.add(v4.set(-.02, -.07, -.035).applyQuaternion(C2).multiplyScalar(1 - D)); const sl = gd.stock.z; if (sl < .2) wp.addScaledVector(H0, (.2 - sl) * .8);
     }
     wp.add(v4.set(0, 0, rec.z).applyQuaternion(wq)); gun.position.copy(wp); gun.quaternion.copy(wq);
@@ -210,7 +210,7 @@ export function createSoldier({ cls = 'assault', weapon = 'assault', team = null
     /** object.position / rotation.y are owned by the caller and must be set before this call */
     update(dt, s = {}) {
       dt = Math.min(dt, .1); const visible = object.visible;
-      if (rag) { if (s.alive === true && s.revive) api.revive(); else { stepGun(dt); if (rag.update(dt)) { for (let j = 0; j < NJ; j++) if (A.P[j] >= 0) fk(j); commit(); } return; } }
+      if (rag) { if (s.alive === true && s.revive) api.revive(); else { stepGun(dt); if (rag.update(dt)) { const all = () => { for (let j = 0; j < NJ; j++) if (A.P[j] >= 0) fk(j); }; all(); X[I.Pelvis].addScaledVector(v4.subVectors(rag.p[5], X[I.Neck]), .6); all(); commit(); } return; } }
       if (s.alive === false) { api.die(lastDir); return; }
       if (s.weapon && s.weapon !== gunId) setGun(s.weapon);
       const yaw = object.rotation.y, moved = Math.hypot(object.position.x - px.x, object.position.z - px.z) > .8; px.copy(object.position); st.yaw = yaw;

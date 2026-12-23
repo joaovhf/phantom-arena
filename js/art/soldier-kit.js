@@ -58,7 +58,7 @@ export function material(kind, model, uni, { mask = false, extra = false } = {})
   const key = [A.models[model].tex[kind][0].uuid, uni, mask, extra].join();
   if (mats.has(key)) return mats.get(key);
   const [map, nrm] = A.models[model].tex[kind]; const [tint, amt] = UNIFORMS[uni];
-  const m = new THREE.MeshStandardMaterial({ map, normalMap: nrm, roughness: .88, metalness: 0, vertexColors: extra, side: extra ? THREE.DoubleSide : THREE.FrontSide });
+  const m = new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, -1), roughness: .88, metalness: 0, vertexColors: extra, side: extra ? THREE.DoubleSide : THREE.FrontSide });
   m.envMapIntensity = .9;
   const u = { uTint: { value: new THREE.Color(tint) }, uAmt: { value: amt }, uMask: { value: mask ? 1 : 0 } };
   m.onBeforeCompile = s => {

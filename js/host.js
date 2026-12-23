@@ -32,7 +32,7 @@ function cleanInput(m) {
 
 export class HostServer {
   constructor({ net = null, cfg }) {
-    this.net = net; this.cfg = { mode: 'survival', difficulty: 2, timeLimit: 300, scoreLimit: 0, ...cfg };
+    this.net = net; this.cfg = { mode: 'survival', difficulty: 2, timeLimit: 300, ...cfg };
     this.roster = new Map(); this.byNet = new Map(); this.map = null; this.match = null; this.phase = 'lobby';
     this.ref = null; this.acc = 0; this.snapAcc = 0; this.evN = 0; this.nextId = 1; this.onLocal = () => { };
     if (net) {
