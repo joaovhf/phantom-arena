@@ -5,24 +5,24 @@ import * as T from 'three';import{RoomEnvironment}from'three/addons/environments
 import{loadWeaponAssets,createWeaponMesh}from'../js/art/weapons3d.js';
 const q=Object.fromEntries(new URLSearchParams(location.search));const W=innerWidth,H=innerHeight;
 const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setPixelRatio(+q.dpr||1);r.setSize(W,H);document.body.append(r.domElement);r.toneMapping=T.ACESFilmicToneMapping;
-const s=new T.Scene();s.background=new T.Color(q.bg||0x8d9296);if(!q.noenv)s.environment=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;s.environmentIntensity=.9;
-const l=new T.DirectionalLight(0xfff4e6,2.2);l.position.set(1.5,4,2.5);s.add(l,new T.HemisphereLight(0xdfe8f0,0x57504a,.7));
+const s=new T.Scene();s.background=new T.Color(q.bg||0x8d9296);if(!q.noenv)s.environment=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;s.environmentIntensity=+q.env||.55;
+const l=new T.DirectionalLight(0xfff4e6,1.9);l.position.set(1.5,4,2.5);s.add(l,new T.HemisphereLight(0xdfe8f0,0x57504a,.35));
 window.info=[];
 try{
 if(q.w){await loadWeaponAssets();const g=createWeaponMesh(q.w,q,{lod:+q.lod||0});s.add(g);const b=new T.Box3().setFromObject(g),c=b.getCenter(new T.Vector3()),z=b.getSize(new T.Vector3());
  const v=new T.Vector3(...(q.d||'1,0,0').split(',').map(Number)).normalize();const m=Math.max(z.x,z.z,z.y*W/H)*.54/(+q.z||1);if(q.c)c.set(...q.c.split(',').map(Number));
  const cam=new T.OrthographicCamera(-m,m,m*H/W,-m*H/W,.001,9);cam.position.copy(c).addScaledVector(v,2);cam.lookAt(c);r.render(s,cam);
  let n=0;g.traverse(o=>{if(o.isMesh)n+=o.geometry.index.count/3});window.info=[q.w+' tris '+n+' calls '+r.info.render.calls+' size '+z.toArray().map(x=>x.toFixed(3))];
-}else{const cam=new T.PerspectiveCamera(+q.fov||62,W/H,.02,60);cam.position.y=1.55;s.add(cam);
+}else{const cam=new T.PerspectiveCamera(+q.fov||50,W/H,.02,60);if(q.crop){const c=q.crop.split(',').map(Number);cam.setViewOffset(1,1,...c)}cam.position.y=1.55;s.add(cam);
  if(!q.bg){const f=new T.Mesh(new T.PlaneGeometry(20,20),new T.MeshStandardMaterial({color:0x6f665c,roughness:.9}));f.rotation.x=-Math.PI/2;s.add(f);const w=new T.Mesh(new T.BoxGeometry(12,3,.2),new T.MeshStandardMaterial({color:0xa9a59b,roughness:.95}));w.position.set(0,1.5,-5);s.add(w);const t=new T.Mesh(new T.CylinderGeometry(.2,.2,1.75),new T.MeshStandardMaterial({color:0x4b4d3c}));t.position.set(.0,.87,-4);s.add(t)}
  const{createViewModel}=await import('../js/art/viewmodel.js');const{createFX}=await import('../js/art/fx.js');
- const vm=await createViewModel();cam.add(vm.object);await vm.setWeapon(q.vm,q,{instant:true});if(q.glove)vm.setGloves(q.glove,{watch:!!q.watch});if(q.uni)vm.setUniform(q.uni);
+ const vm=await createViewModel({log:!!q.log});cam.add(vm.object);await vm.setWeapon(q.vm,q,{instant:true});if(q.glove)vm.setGloves(q.glove,{watch:!!q.watch});if(q.uni)vm.setUniform(q.uni);
  const root=new T.Group();s.add(root);const fx=createFX(root,cam);
  r.render(s,cam);if(+q.ads)vm.setADS(true);for(let i=0;i<60;i++)vm.update(1/60,{moveSpeed:0,angVel:[0,0,0]});
  if(q.act=='fire'){vm.fire();const p=vm.getMuzzleWorld(new T.Vector3());vm.update(1/60,{});s.updateMatrixWorld(true);fx.muzzleFlash(vm.object,q.vm,vm.getMuzzleWorld(new T.Vector3()));fx.update(.008)}
  if(q.act=='reload'){vm.reload(2);const n=Math.round(120*(+q.t||.4));for(let i=0;i<n;i++)vm.update(1/60,{})}
  if(q.act=='fx'){fx.impact([.4,1.4,-4.9],[0,0,1],'wall');fx.bodyHit([0,1.2,-3.8]);fx.tracer([.1,1.4,-1],[.4,1.4,-4.9]);fx.shell([.2,1.5,-.6],[0,0,0,1]);for(let i=0;i<4;i++)fx.update(.016)}
- r.render(s,cam);window.vm=vm;window.info=[JSON.stringify(q)+' calls '+r.info.render.calls+' tris '+r.info.render.triangles];}
+ if(q.eye){const c2=new T.PerspectiveCamera(30,W/H,.02,60);const g=vm.weapon.getWorldPosition(new T.Vector3());c2.position.copy(g).add(new T.Vector3(...q.eye.split(',').map(Number)));c2.lookAt(g.add(new T.Vector3(...(q.at||'0,.02,-.1').split(',').map(Number))));r.render(s,c2)}else r.render(s,cam);window.vm=vm;window.info=[JSON.stringify(q)+' calls '+r.info.render.calls+' tris '+r.info.render.triangles];}
 }catch(e){console.error(e.stack||e)}
 window.done=1;
 </script>

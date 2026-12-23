@@ -55,13 +55,16 @@ export class Markers {
       let m = this.map.get(d.id); if (!m) this.map.set(d.id, m = new Marker(this.root)); live.add(d.id);
       const dist = Math.hypot(d.head[0] - eye[0], d.head[1] - eye[1], d.head[2] - eye[2]);
       // visão até a cabeça OU o tronco; refeita a cada 3 quadros por personagem
-      if (m.los === undefined || (this.n + i) % 3 === 0) m.los = this.world.los(eye, [d.head[0], d.head[1] - .12, d.head[2]]) || this.world.los(eye, d.chest);
+      if (m.los === undefined || (this.n + i) % 3 === 0) {
+        const c = d.chest, k = .2 / (Math.hypot(c[0] - eye[0], c[2] - eye[2]) || 1), sx = (c[2] - eye[2]) * k, sz = (eye[0] - c[0]) * k; // ombros, para quem está meio exposto
+        m.los = this.world.los(eye, [d.head[0], d.head[1] - .12, d.head[2]]) || this.world.los(eye, c) || this.world.los(eye, [c[0] + sx, c[1], c[2] + sz]) || this.world.los(eye, [c[0] - sx, c[1], c[2] - sz]);
+      }
       m.seen = m.los ? m.seen + dt : 0;
       const target = m.los && m.seen > .08 ? 1 : 0; m.o += clamp(target - m.o, -dt * 7, dt * 6);
       m.hp += (clamp(d.hp, 0, 1) - m.hp) * Math.min(1, dt * 12);
       const p = m.e.f(d.head, dt); m.s.position.set(p[0], p[1] + .1 + Math.min(.12, dist * .012), p[2]);
       m.s.visible = m.o > .02; if (!m.s.visible) return;
-      m.m.opacity = m.o * .95; const px = clamp(150 - dist * 5, 104, 146), w = px * 2 / (P[0] * innerWidth); m.s.scale.set(w, w * H / W, 1);
+      m.m.opacity = m.o * .95; const px = clamp(176 - dist * 6, 120, 168), w = px * 2 / (P[0] * innerWidth); m.s.scale.set(w, w * H / W, 1);
       const r = dist < 10 ? Math.round(dist * 2) / 2 : Math.round(dist); if (m.r === undefined || Math.abs(dist - m.r) > .35) m.r = r;
       m.draw({ ...d, dist: String(m.r).replace('.', ',') + ' m' });
     });

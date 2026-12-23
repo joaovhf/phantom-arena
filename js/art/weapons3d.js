@@ -63,6 +63,7 @@ function gunMaterial(maskId, finish) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color;varying vec4 vCls;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCls=color;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCls;uniform vec3 uFin;uniform float uWear,uCamo;uniform sampler2D tCamo;')
       .replace('#include <color_fragment>', `
+        { float zd=vViewPosition.z; if(zd<.16){ float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(smoothstep(.10,.155,zd)<ign+.004) discard; } } // parts against the player's cheek fall out of focus
         vec4 pm=texture2D(aoMap,vAoMapUv);float gn=smoothstep(.28,.72,pm.b);
         float met=step(.4,vCls.g);
         float wear=clamp(smoothstep(.30,.95,pm.g*(.35+1.1*gn))*uWear,0.,1.);
@@ -74,7 +75,7 @@ function gunMaterial(maskId, finish) {
         diffuseColor.rgb=base;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(mix(vCls.a+(gn-.5)*.22,.34,wear*met),.12,1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=clamp(mix(vCls.g,1.,wear*met),0.,1.);')
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv*mix(3.2,2.2,met) )').replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale*mix(.42,.10,met);'));
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv*mix(4.2,2.6,met) )').replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale*mix(.24,.07,met);'));
   };
   m.customProgramCacheKey = () => 'paGun1';
   return (cache.mats[key] = m);

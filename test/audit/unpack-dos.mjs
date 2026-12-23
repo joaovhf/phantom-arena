@@ -1,0 +1,3 @@
+// remontagem de pedaços (js/net/net.js:36-47): função extraída sem alteração do arquivo
+import fs from 'fs'; const s = fs.readFileSync(new URL('../../js/net/net.js', import.meta.url), 'utf8'); const src = s.slice(s.indexOf('function unpacker'), s.indexOf('/* ---------- cripto'));
+const unpacker = new Function('const LIM=12000;' + src + ';return unpacker')(); const n = +process.argv[2] || 3e7; const r = unpacker(() => { }); const t = performance.now(); try { r({ k: '#', id: 'a', n: 1, i: n, d: 'x' }); } catch (e) { console.log(e.message); } console.log('i=' + n, 'uma mensagem bloqueia por', (performance.now() - t | 0), 'ms');

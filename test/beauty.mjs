@@ -1,0 +1,14 @@
+// Quadros de inspeção visual: inimigo com marcador, parcialmente coberto, mira, recarga, queda. node test/beauty.mjs
+import { createRequire } from 'module'; const { chromium } = createRequire(import.meta.url)('playwright'); import { serve } from './serve.mjs'; import { stub } from './stubs.mjs';
+const port = +process.env.PORT || 8160, s = await serve(port), b = await chromium.launch();
+try {
+  const c = await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }), p = await c.newPage(); await stub(p); p.on('pageerror', e => console.log('ERRO', e.message)); p.setDefaultTimeout(20000);
+  await p.addInitScript(() => { localStorage['phantom-arena-v1'] ||= JSON.stringify({ safety: true, xp: 99999, settings: { quality: 'low' } }); }); await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.ready'); const shot = n => p.screenshot({ path: `test/shots/b-${n}.png` });
+  for (const g of ['armory', 'gear']) { await p.evaluate(g => __app.go(g), g); await p.waitForTimeout(500); await shot(g); }
+  await p.evaluate(() => { __app.cfg.difficulty = 0; __app.go('solo'); }); await p.click('[data-act=solo-sim]'); await p.click('[data-k=apartamento]'); await p.waitForFunction('__app.game?.last?.phase==="live"');
+  // congela a simulação e posiciona um soldado do próprio jogo para foto
+  await p.waitForFunction('__app.game.bots.size>0'); const pose = (x, z, tx, tz, o = {}) => p.evaluate(([x, z, tx, tz, o]) => { const g = __app.game, S = __session.sim, id = [...g.bots.keys()][0]; __app.host.update = () => { }; for (const s of g.snaps) for (const q of s.bots) if (q.id === id) Object.assign(q, { p: [tx, 0, tz], v: [0, 0], yaw: Math.atan2(tx - x, tz - z), aimYaw: Math.atan2(tx - x, tz - z), aimPitch: 0, state: 'engage', crouch: 0, lean: 0, ...o }); S.p[0] = x; S.p[2] = z; S.yaw = Math.atan2(-(tx - x), -(tz - z)); S.pitch = -.1; }, [x, z, tx, tz, o]);
+  await pose(1.2, .8, 1.15, -1.6); await p.waitForTimeout(1500); await shot('enemy'); await p.evaluate(() => __app.game.setAds(true)); await p.waitForTimeout(700); await shot('ads'); await p.evaluate(() => __app.game.setAds(false));
+  await pose(1.2, .8, .72, -3.1); await p.waitForTimeout(1200); await shot('doorway'); await pose(-1, -2.9, -1.0, -5.4, { crouch: 1 }); await p.waitForTimeout(1200); await shot('table');
+  await p.evaluate(() => { __app.vm.reload(2.2); }); await p.waitForTimeout(900); await shot('reload'); await p.evaluate(() => { const g = __app.game, r = [...g.bots.values()][0]; r.s.fire(); }); await p.waitForTimeout(60); await p.evaluate(() => { const r = [...__app.game.bots.values()][0]; r.s.die({ x: 0, y: 0, z: -1 }); r.dieT = __app.game.now + 99; }); await p.waitForTimeout(1600); await shot('down');
+} catch (e) { console.log('FALHA', e.message.slice(0, 400)); process.exitCode = 1; } finally { await b.close(); s.close(); }
