@@ -336,13 +336,15 @@ class SlamSession extends BaseSession {
     XR8.XrController.configure({ disableWorldTracking: false, scale: this.scaleMode, enableLighting: false, enableWorldPoints: false });
     XR8.clearCameraPipelineModules();
     XR8.addCameraPipelineModules([XR8.GlTextureRenderer.pipelineModule(), XR8.XrController.pipelineModule(), this._module()]);
+    const md = navigator.mediaDevices, gum = md.getUserMedia; // the engine only reports 'failed': remember why, to tell a denial from an unusable camera
+    md.getUserMedia = async (c) => { try { return await gum.call(md, c); } catch (e) { this._camErr = e.name; throw e; } };
     await new Promise((ok, no) => {
       this._ok = ok; this._no = no;
       this._to = setTimeout(() => no(arError('unsupported', 'a câmera não respondeu')), 30000);
       try {
         XR8.run({ canvas: cv, webgl2: true, ownRunLoop: true, cameraConfig: { direction: XR8.XrConfig.camera().BACK }, glContextConfig: { alpha: false, antialias: false }, allowedDevices: this.opts.anyDevice ? XR8.XrConfig.device().ANY : XR8.XrConfig.device().MOBILE });
       } catch (e) { no(arError('unsupported', e.message)); }
-    }).finally(() => clearTimeout(this._to));
+    }).finally(() => { clearTimeout(this._to); if (Object.hasOwn(md, 'getUserMedia')) delete md.getUserMedia; if (md.getUserMedia !== gum) md.getUserMedia = gum; });
   }
   _geom() { this.XR8.XrController.updateCameraProjectionMatrix({ cam: { pixelRectWidth: this.feed.width, pixelRectHeight: this.feed.height, nearClipPlane: this.camera.near, farClipPlane: this.camera.far }, origin: { x: 0, y: this.cameraHeight, z: 0 }, facing: { w: 1, x: 0, y: 0, z: 0 } }); }
   _module() {
@@ -350,11 +352,11 @@ class SlamSession extends BaseSession {
     return {
       name: 'phantomarena',
       onStart: () => { S._live = true; S._t0 = S._raw.t = performance.now(); S._geom(); S._ok(); },
-      onCameraStatusChange: ({ status, stream, video, reason }) => {
+      onCameraStatusChange: ({ status, stream, video }) => {
         if (stream) for (const tr of stream.getVideoTracks()) tr.addEventListener('ended', () => S._set('lost', 'câmera encerrada'));
         if (video) S.video = video;
         if (stream) S.stream = stream;
-        if (status === 'failed') { S._set('lost', 'câmera'); S._no(arError('camera-denied', reason && String(reason))); }
+        if (status === 'failed') { S._set('lost', 'câmera'); S._no(!S._camErr || /NotAllowed|Security/.test(S._camErr) ? arError('camera-denied') : arError('unsupported', 'câmera traseira: ' + S._camErr)); }
       },
       onException: (e) => { console.warn('[ar] XR8', e); S.lastError = e; const m = String(e?.message || e?.type || e); S._no(/permission|denied|NotAllowed/i.test(m) ? arError(/motion|orientation/i.test(m) ? 'motion-denied' : 'camera-denied', m) : arError('unsupported', m)); },
       onUpdate: ({ processCpuResult }) => {
@@ -373,7 +375,7 @@ class SlamSession extends BaseSession {
     };
   }
   _loop() { // frames are drawn from onRender, in step with the camera image; this watchdog only covers a stalled engine
-    this._wd = setInterval(() => { if (!this._hidden && !this.paused && performance.now() - (this._raw.t || 0) > 1200) this._set('lost', 'rastreamento parado'); }, 400);
+    this._wd = setInterval(() => { if (!this._hidden && !this.paused && performance.now() - (this._raw.t || 0) > (this._raw.n > 5 ? 1200 : 8000)) this._set('lost', 'rastreamento parado'); }, 400);
   }
   _update(dt, t) { this._meanLight(this.video, t); }
   setTrackingScale(k) { // absolute factor over the engine's own unit

@@ -321,7 +321,7 @@ export class Match {
       const d = this.jitter(d0, (sigma + (wp.pellets > 1 ? 0.03 : 0)) * 1.4, b.rng), w = this.world.raycast(o, d, wp.range), max = w ? w.t : wp.range; let bt = null;
       for (const P of this.players.values()) { if (!this.targetable(P) || !this.hostile(b, P)) continue; const h = rayPerson(o, d, P.body, 0); if (h && h.t < max && (!bt || h.t < bt.t)) bt = { ...h, P }; }
       let t = bt ? bt.t : max;
-      const O = this.obj; if (!bt && this.mode === 'defense' && O && O.hp > 0) { const q = rayCapsule(o, d, O.p[0], 0.2, O.p[1], O.p[0], 1.1, O.p[1], 0.3); if (q >= 0 && q < max) { t = q; this.hurtObj(dmg * 0.8); } }
+      const O = this.obj; if (!bt && this.mode === 'defense' && O && O.hp > 0) { const q = rayCapsule(o, d, O.p[0], 0.2, O.p[1], O.p[0], 1.1, O.p[1], 0.3); if (q >= 0 && q < max) { t = q; this.hurtObj(dmg * 0.6); } }
       const s = { t, end: [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], d, hit: bt ? (bt.part === 'head' ? 'head' : 'body') : w && t === max ? 'world' : null, target: bt ? bt.P.id : null, n: !bt && w && t === max ? w.n : null, kind: !bt && w ? w.kind : undefined };
       pel.push(s); if (bt) { const e = agg.get(bt.P) || { dmg: 0, head: false }; e.dmg += dmg * (bt.part === 'head' ? 1.3 : 1); e.head = e.head || bt.part === 'head'; agg.set(bt.P, e); }
     }
@@ -377,7 +377,7 @@ export class Match {
   placeObjective() {
     const W = this.world, c = this.playerComp(); let sx = 0, sz = 0, n = 0; for (let k = 0; k < W.comp.length; k += 3) if (W.comp[k] === c) { sx += W._cx(k); sz += W._cz(k); n++; }
     sx /= n || 1; sz /= n || 1; let best = [sx, sz], bs = -1e9; for (let k = 0; k < W.comp.length; k += 2) if (W.comp[k] === c) { const v = Math.min(W.dist[k], 0.9) * 2.5 - hyp(W._cx(k) - sx, W._cz(k) - sz); if (v > bs) { bs = v; best = [W._cx(k), W._cz(k)]; } }
-    const hp = this.mode === 'defense' ? 600 + 200 * this.humanCount() : 0;
+    const hp = this.mode === 'defense' ? 800 + 300 * this.humanCount() : 0;
     this.obj = { p: [r3(best[0]), r3(best[1])], r: r3(Math.max(0.9, Math.min(2, Math.sqrt(W.cellArea(c)) * 0.22))), owner: this.mode === 'defense' ? 'players' : null, progress: this.mode === 'defense' ? 1 : 0, hp, maxHp: hp };
   }
   golive() {

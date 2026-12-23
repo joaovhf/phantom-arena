@@ -75,11 +75,11 @@ const onlySeeds = +(process.argv[2] || 1); // multiplier for number of seeds
   ok(ret > N * 0.6 && safe > ret * 0.85, 'badly hurt bot retreats out of sight', `${ret}/${N} retreat, ${safe} reached protection`);
 }
 { // ---------------------------------------------------------------- soak: maps x difficulties x classes
-  let steps = 0, pen = 0, jump = 0, worst = 9, close = 0, closeN = 0, spawnBad = 0, spawns = 0, jerk = 0, stuck = 0, wedge = 0; const states = {}, tt = Date.now();
+  let steps = 0, pen = 0, jump = 0, worst = 9, close = 0, closeN = 0, spawnBad = 0, spawns = 0, jerk = 0, stuck = 0, sg = 0, sgBad = 0; const states = {}, tt = Date.now();
   for (const [name, map] of Object.entries(SAMPLE_MAPS)) for (let df = 0; df < 5; df++) for (let c = 0; c < 8; c++) for (let s = 0; s < onlySeeds; s++) {
     const m = createMatch({ map, mode: 'survival', difficulty: df, seed: df * 10 + c + s * 999 + 1, timeLimit: 0 }); m.addPlayer({ id: 'p1' }); m.waveList = () => Array(6).fill(0).map((_, i) => CLS[(c + (i % 3)) % 8]); const H = new Human(m, 'p1', 0, 0, { seed: c + df, skill: 0.6 }); H.step(DT); m.start(); const last = new Map();
     for (let i = 0; i < 1500; i++) {
-      const P = m.players.get('p1'); P.hp = 100; const nb = m.bots.length; H.step(DT); m.step(DT);
+      const P = m.players.get('p1'); P.hp = 100; const nb = m.bots.length; H.step(DT); m.step(DT); for (const e of m.drainEvents()) if (e.e === 'shot') for (const s of e.pellets || [e]) { sg++; const l = Math.hypot(s.end[0] - e.o[0], s.end[1] - e.o[1], s.end[2] - e.o[2]) || 1, k = Math.max(0, 1 - 0.02 / l); if (!m.world.los(e.o, e.o.map((v, i) => v + (s.end[i] - v) * k))) sgBad++; }
       for (const b of m.bots) if (b.alive) { steps++; const cl = m.world.clearance(b.x, b.z), e = m.world.edgeDist(b.x, b.z); worst = Math.min(worst, cl, e); if (Math.min(cl, e) < BODY_RADIUS - 1e-3) pen++; states[b.state] = (states[b.state] || 0) + 1;
         const l = last.get(b.id); if (l) { const d = Math.hypot(b.x - l[0], b.z - l[1]); if (d > b.speedMax * DT + 1e-5) jump++; if (Math.abs(b.vx * DT - (b.x - l[0])) > 1e-6) jump++; const a = Math.hypot(b.vx - l[2], b.vz - l[3]) / DT; if (a > 12) jerk++; if (b.path && d < 0.001) { l[4]++; if (l[4] === 90) stuck++; } else l[4] = 0; last.set(b.id, [b.x, b.z, b.vx, b.vz, l[4]]); }
         else { spawns++; last.set(b.id, [b.x, b.z, b.vx, b.vz, 0]); const d = Math.hypot(b.x - H.x, b.z - H.z); if (d < 1.5) spawnBad++; }
@@ -87,6 +87,7 @@ const onlySeeds = +(process.argv[2] || 1); // multiplier for number of seeds
     }
   }
   ok(!pen, 'zero penetration of solids/borders', `${steps} bot-steps, worst clearance ${worst.toFixed(4)} m (radius ${BODY_RADIUS})`);
+  ok(sg > 5000 && !sgBad, 'every bullet of every match stops at the first solid', `${sg} bullets/pellets`);
   ok(!jump, 'no step longer than max speed*dt, v equals real displacement');
   ok(jerk / steps < 0.01, 'accelerations stay smooth (<12 m/s² except wall contact)', `${(100 * jerk / steps).toFixed(3)}%`);
   ok(!spawnBad, 'no spawn within 1.5 m of a player', `${spawns} spawns`);
@@ -142,7 +143,7 @@ const onlySeeds = +(process.argv[2] || 1); // multiplier for number of seeds
   const sig = () => { const m = createMatch({ map: SAMPLE_MAPS.galpao, mode: 'survival', seed: 9 }); m.addPlayer({ id: 'p1' }); const H = new Human(m, 'p1', 0, 0); H.step(DT); m.start(); for (let i = 0; i < 1500; i++) { H.step(DT); m.step(DT); } return JSON.stringify(m.snapshot()); }; ok(sig() === sig(), 'same seed, same match');
   for (const [k, map] of Object.entries(SAMPLE_MAPS)) { const m = stage(map, { difficulty: 4 }); pose(m, 'p1', 0, 0); goLive(m); for (let i = 0; i < 8; i++) { const s = m.world.randomFree(m.rng); m.spawnBot(CLS[i], s[0], s[1]); } let mx = 0, sum = 0; for (let i = 0; i < 1800; i++) { const P = m.players.get('p1'); P.hp = 100; pose(m, 'p1', Math.sin(i / 90) * 0.6, 0, i / 100); const t = performance.now(); m.step(DT); const e = performance.now() - t; sum += e; mx = Math.max(mx, e); } ok(sum / 1800 < 2, `perf 8 bots @30 Hz ${k}`, `${(sum / 1800).toFixed(3)} ms avg, ${mx.toFixed(1)} ms max, snapshot ${JSON.stringify(m.snapshot()).length} B`); }
   const open = { walls: [], boxes: [], bounds: box4(-4, -9, 4, 1) }; const tb = [];
-  for (let d = 0; d < 5; d++) { const row = []; let sh = 0, hi = 0; for (const cls of ['assault', 'marksman', 'heavy']) { const T = []; for (let s = 1; s <= 24; s++) { const m = stage(open, { difficulty: d, seed: s }); pose(m, 'p1', 0, 0); goLive(m); const b = m.spawnBot(cls, 0, -4, Math.PI); let t0 = m.t; const P = m.players.get('p1'); while (P.alive && m.t - t0 < 60) { pose(m, 'p1', 0, 0); m.step(DT); } T.push(m.t - t0); sh += m.stats.botShots; hi += m.stats.botHits; } row.push(med(T)); } tb.push(row); console.log(`     TTK bot->static exposed player at 4 m, ${DIFFICULTY[d].name}: assault ${row[0].toFixed(1)} s, marksman ${row[1].toFixed(1)} s, heavy ${row[2].toFixed(1)} s; bot hit rate ${(100 * hi / sh).toFixed(0)}%`); }
+  for (let d = 0; d < 5; d++) { const row = []; let sh = 0, hi = 0; for (const cls of ['assault', 'marksman', 'heavy']) { const T = []; for (let s = 1; s <= 24; s++) { const m = stage(open, { difficulty: d, seed: s }); pose(m, 'p1', 0, 0); goLive(m); const b = m.spawnBot(cls, 0, -4, Math.PI); let t0 = m.t; const P = m.players.get('p1'); while (P.alive && m.t - t0 < 60) { pose(m, 'p1', 0, 0); m.step(DT); if (!b.engT && b.contacts.get('p1')?.visible) b.engT = t0 = m.t; } T.push(m.t - t0); sh += m.stats.botShots; hi += m.stats.botHits; } row.push(med(T)); } tb.push(row); console.log(`     TTK from being noticed, one bot vs static player in the open, 4-6 m, ${DIFFICULTY[d].name}: assault ${row[0].toFixed(1)} s, marksman ${row[1].toFixed(1)} s, heavy ${row[2].toFixed(1)} s; bot hit rate ${(100 * hi / sh).toFixed(0)}%`); }
   ok(tb[2][0] >= 5 && tb[0][0] > tb[2][0] && tb[2][0] > tb[4][0], 'TTK friendly at difficulty 2 and ordered by difficulty');
 }
 const r = totals(); console.log(`\n${r.pass} passed, ${r.fail} failed, ${((Date.now() - T0) / 1000).toFixed(1)} s`); process.exit(r.fail ? 1 : 0);

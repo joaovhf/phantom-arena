@@ -230,7 +230,7 @@ export class World {
       const e = this.edgeDist(x, z);
       dist[j * this.nx + i] = e <= 0 ? -1 : Math.min(e, this.clearance(x, z, 1.2));
     }
-    this._g = new Float32Array(N); this._from = new Int32Array(N); this._stamp = new Int32Array(N); this._closed = new Int32Array(N); this._gen = 0;
+    this._g = new Float32Array(N); this._from = new Int32Array(N); this._stamp = new Int32Array(N); this._closed = new Int32Array(N); this._as = new Int32Array(N); this._ac = new Float32Array(N); this._gen = 0;
     // connected components for the standard radius
     const comp = (this.comp = new Int32Array(N)); this.compSize = [0];
     const st = [];
@@ -274,7 +274,7 @@ export class World {
     if (s < 0) return null;
     const g = this.nearestCell(to[0], to[1], r, 0.8, r === NAV_RADIUS ? this.comp[s] : 0);
     if (g < 0) return null;
-    const nx = this.nx, nz = this.nz, dist = this.dist, G = this._g, F = this._from, S = this._stamp, C = this._closed, gen = ++this._gen;
+    const nx = this.nx, nz = this.nz, dist = this.dist, G = this._g, F = this._from, S = this._stamp, C = this._closed, gen = ++this._gen, AS = this._as, AC = this._ac;
     const gi = g % nx, gj = (g / nx) | 0, avoid = opts && opts.avoid && opts.avoid.length ? opts.avoid : null;
     const hw = avoid ? 1.6 : 1.1; // slightly greedy search keeps worst-case cost low on phones
     const hf = (k) => { const a = Math.abs((k % nx) - gi), b = Math.abs(((k / nx) | 0) - gj); return hw * (a > b ? a + 0.41421 * b : b + 0.41421 * a); };
@@ -291,7 +291,7 @@ export class World {
         const i = ki + di, j = kj + dj; if (i < 0 || j < 0 || i >= nx || j >= nz) continue;
         const m = j * nx + i, dm = dist[m]; if (dm < r || C[m] === gen) continue;
         let cost = 1; if (dm < 0.5) cost += (0.5 - dm) * 2.4; // prefer the middle of passages
-        if (avoid) { const x = this._cx(m), z = this._cz(m); for (const a of avoid) { const q = (x - a.x) ** 2 + (z - a.z) ** 2; if (q < a.r * a.r) cost += a.cost; } }
+        if (avoid) { if (AS[m] !== gen) { AS[m] = gen; let e = 0; const x = this._cx(m), z = this._cz(m); for (const a of avoid) { const q = (x - a.x) ** 2 + (z - a.z) ** 2; if (q < a.r * a.r) e += a.cost; } AC[m] = e; } cost += AC[m]; }
         const ng = G[k] + cost * (di && dj ? 1.41421 : 1);
         if (S[m] !== gen || ng < G[m]) { S[m] = gen; G[m] = ng; F[m] = k; push(m, ng + hf(m)); }
       }
