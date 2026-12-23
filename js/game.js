@@ -190,7 +190,7 @@ export class Game {
       r.s.update(dt, r.st);
       if (r.dieT !== undefined ? this.now - r.dieT > 7 : !seen.has(id)) { this.root.remove(r.s.object); r.s.dispose(); if (r.dieT === undefined || !seen.has(id)) this.bots.delete(id); else r.s = NUL; }
     }
-    for (const x of a.players) if (x.id !== this.myId) {
+    if (!this.vision) for (const x of a.players) if (x.id !== this.myId) {
       const y = idp[x.id] || x; let r = this.others.get(x.id);
       if (!r) { r = createRemotePlayer({ name: x.name, team: x.team, enemy: this.cfg.mode === 'team' ? x.team !== this.me?.team : ['ffa', 'infection'].includes(this.cfg.mode) }); this.root.add(r.object); this.others.set(x.id, r); }
       r.object.visible = !this.vision && y.conn !== false && !!y.p; if (y.p && x.p) r.update(dt, { ...y, p: x.p.map((v, j) => lerp(v, y.p[j], k)) });
