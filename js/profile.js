@@ -6,13 +6,22 @@ export const xpFor = l => Math.round(280 * Math.pow(l - 1, 1.55)); // XP total p
 export const levelOf = xp => { let l = 1; while (l < 50 && xp >= xpFor(l + 1)) l++; return l; };
 export const rankOf = l => RANKS[Math.min(RANKS.length - 1, Math.floor((l - 1) / 2))];
 // c: cores da amostra. price 0: vem com o usuário. Preços em pontos ganhos nas partidas
+// m: modelo; cls: equipamento extra; g: grupo na loja; uni: cor de fábrica; sl: manga vista em primeira pessoa com a cor original
+export const CHARS = [
+  { id: 'fuzileiro', name: 'Fuzileiro', g: 'h', m: 'b', price: 0, uni: 'olive', sl: 'acu' }, { id: 'boina', name: 'Boina vermelha', g: 'h', m: 'pm', price: 0, uni: 'orig', sl: 'black' }, { id: 'paisana', name: 'À paisana', g: 'h', m: 'vm', price: 150, uni: 'orig', sl: 'grey' },
+  { id: 'cacador', name: 'Caçador', g: 'h', m: 'e', cls: 'marksman', price: 250, uni: 'selva', sl: 'acu' }, { id: 'elite', name: 'Força de elite', g: 'h', m: 'sm', price: 350, uni: 'orig', sl: 'black' }, { id: 'blindado', name: 'Blindado', g: 'h', m: 'c', cls: 'boss', price: 700, uni: 'black', sl: 'acu' },
+  { id: 'combatente', name: 'Combatente', g: 'm', m: 'mf', price: 0, uni: 'olive', sl: 'acu' }, { id: 'operadora', name: 'Operadora', g: 'm', m: 'sf', price: 0, uni: 'orig', sl: 'black' }, { id: 'patrulheira', name: 'Patrulheira', g: 'm', m: 'nf', price: 100, uni: 'selva', sl: 'acu' }, { id: 'infiltrada', name: 'Infiltrada', g: 'm', m: 'rf', price: 200, uni: 'orig', sl: 'grey' },
+  { id: 'choque', name: 'Tropa de choque', g: 'c', m: 'cf', price: 400, uni: 'orig', sl: 'black' }, { id: 'resgate', name: 'Resgate pesado', g: 'c', m: 'bf', price: 500, uni: 'orig', sl: 'coyote', noFace: true },
+];
+export const FACES = [{ id: 'none', name: 'Sem máscara', price: 0 }, { id: 'bala', name: 'Balaclava', price: 0 }, { id: 'lenco', name: 'Lenço tático', price: 100 }, { id: 'meia', name: 'Meia caveira', price: 150 }, { id: 'dentes', name: 'Mandíbula', price: 200 }, { id: 'caveira', name: 'Caveira', price: 300 }, { id: 'sangue', name: 'Caveira vermelha', price: 500 }];
+export const charOf = id => CHARS.find(c => c.id === id) || CHARS[0];
 export const UNIFORMS = [
+  { id: 'orig', name: 'Original', price: 0, c: ['#a9ada6', '#2b2c2e'] },
   { id: 'olive', name: 'Exército', price: 0, c: ['#7d8058', '#5b5f3f'] }, { id: 'selva', name: 'Selva', price: 0, c: ['#6f7048', '#47502f', '#54402b', '#20221b'] }, { id: 'coyote', name: 'Coyote', price: 0, c: ['#a88c66', '#83694a'] }, { id: 'grey', name: 'Urbano', price: 0, c: ['#7c8084', '#5a5e62'] },
   { id: 'navy', name: 'Naval', price: 150, c: ['#4c5768', '#343d4b'] }, { id: 'deserto', name: 'Deserto', price: 200, c: ['#b99b70', '#9a7750', '#cdb68c', '#6d5138'] }, { id: 'black', name: 'Operações especiais', price: 300, c: ['#3b3c3e', '#232426'] }, { id: 'neve', name: 'Neve', price: 400, c: ['#d9dcda', '#b4bab9', '#8b9292', '#4d5355'] },
 ];
 export const PRICES = { pistol: 0, assault: 0, smg: 0, carbine: 300, shotgun: 600, sniper: 1000, lmg: 1500 };
-const price = (k, id) => k === 'w' ? PRICES[id] : UNIFORMS.find(u => u.id === id)?.price;
-const gives = k => (k === 'w' ? Object.keys(PRICES) : UNIFORMS.map(u => u.id)).filter(id => !price(k, id));
+const price = (k, id) => k === 'w' ? PRICES[id] : { u: UNIFORMS, c: CHARS, m: FACES }[k]?.find(u => u.id === id)?.price;
 export const owns = (k, id) => price(k, id) === 0 || p.owned[k].includes(id);
 export const priceOf = price;
 export function buy(k, id) { const c = price(k, id); if (c === undefined || owns(k, id) || p.coins < c) return false; p.coins -= c; p.owned[k].push(id); save(); return true; }
@@ -24,8 +33,8 @@ export const ACH = [
 ];
 const rid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
 const fresh = () => ({
-  token: rid(), name: '', setup: false, xp: 0, coins: 0, owned: { w: [], u: [] }, stats: { matches: 0, wins: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, shots: 0, hits: 0, bestWave: 0, bosses: 0, mp: 0, time: 0 }, history: [], ach: [],
-  loadout: { primary: 'assault', secondary: 'pistol', custom: {}, gloves: 'black', watch: true, uniform: 'olive' },
+  token: rid(), name: '', setup: false, xp: 0, coins: 0, owned: { w: [], u: [], c: [], m: [] }, stats: { matches: 0, wins: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, shots: 0, hits: 0, bestWave: 0, bosses: 0, mp: 0, time: 0 }, history: [], ach: [],
+  loadout: { primary: 'assault', secondary: 'pistol', custom: {}, gloves: 'black', watch: true, uniform: 'olive', char: 'fuzileiro', face: 'none' },
   settings: { volume: .8, quality: 'auto', height: 1.45, haptics: true, occDebug: false, aimHold: false, tracking: 'auto' }, maps: [], safety: false,
 });
 let p;
@@ -33,12 +42,12 @@ let p;
 function mend(o, f) {
   for (const k in f) if (typeof o[k] !== typeof f[k] || o[k] === null || Array.isArray(o[k]) !== Array.isArray(f[k]) || (typeof f[k] === 'number' && !(o[k] >= 0 && isFinite(o[k])))) o[k] = f[k];
   for (const k of ['stats', 'settings']) for (const i in f[k]) if (typeof o[k][i] !== typeof f[k][i] || (typeof f[k][i] === 'number' && !isFinite(o[k][i]))) o[k][i] = f[k][i];
-  for (const k of ['w', 'u']) o.owned[k] = Array.isArray(o.owned[k]) ? [...new Set(o.owned[k])].filter(id => price(k, id) > 0) : [];
+  for (const k of ['w', 'u', 'c', 'm']) o.owned[k] = Array.isArray(o.owned[k]) ? [...new Set(o.owned[k])].filter(id => price(k, id) > 0) : [];
   o.coins = Math.min(1e6, Math.floor(o.coins)); const l = o.loadout, L = f.loadout; for (const i in L) if (typeof l[i] !== typeof L[i] || l[i] === null) l[i] = L[i];
   for (const i of ['primary', 'secondary']) if (!Object.hasOwn(WEAPONS, l[i])) l[i] = L[i];
   for (const i in l.custom) if (!Object.hasOwn(WEAPONS, i) || !l.custom[i] || typeof l.custom[i] !== 'object') delete l.custom[i];
   const has = (k, id) => price(k, id) === 0 || o.owned[k].includes(id);
-  if (!has('u', l.uniform)) l.uniform = L.uniform; for (const i of ['primary', 'secondary']) if (!has('w', l[i])) l[i] = L[i];
+  for (const [k, i] of [['u', 'uniform'], ['c', 'char'], ['m', 'face']]) if (!has(k, l[i])) l[i] = L[i]; for (const i of ['primary', 'secondary']) if (!has('w', l[i])) l[i] = L[i];
   o.history = o.history.filter(h => h && typeof h === 'object'); o.maps = o.maps.filter(m => m && Array.isArray(m.walls) && Array.isArray(m.boxes));
 }
 const merge = s => { const f = fresh(), o = { ...f, ...s, stats: { ...f.stats, ...s.stats }, loadout: { ...f.loadout, ...s.loadout }, settings: { ...f.settings, ...s.settings } }; mend(o, f); return o; };

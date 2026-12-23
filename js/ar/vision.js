@@ -5,12 +5,13 @@ const LAG = 70, clamp = (v, a, b) => Math.max(a, Math.min(b, v)); // ms: atraso 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), Qi = new THREE.Quaternion(), P = new THREE.Vector3(), S1 = new THREE.Vector3();
 /** semelhança entre duas roupas, 0 a 1 */
 export function same(a, b) { let s = 0, x = 0, y = 0; for (let i = 0; i < 32; i++) { s += Math.sqrt(a[i] * b[i]); x += a[i]; y += b[i]; } return s / Math.sqrt(x * y || 1); }
-/** quem é quem: associa pistas a jogadores, sem repetir jogador. Com um único candidato não há dúvida. */
+const YES = .78, STAY = .69; // mesma roupa em outra luz ou distância: 0,80 a 0,98; outra pessoa: quase sempre abaixo de 0,75
+const like = (p, l) => Math.max(...p.looks.map(x => same(x, l)), ...(p.extra || []).map(x => same(x, l)));
+/** quem é quem: associa pessoas vistas a jogadores, sem repetir jogador. Quem não se parece com nenhum jogador registrado não joga. */
 export function assign(tracks, people) {
-  const L = []; for (const t of tracks) for (const p of people) { const s = p.looks?.length && t.look ? Math.max(...p.looks.map(l => same(l, t.look))) : 0; L.push([s, t, p]); t.id = null; t.sure = false; }
-  if (people.length === 1) { const t = [...tracks].sort((a, b) => b.area - a.area)[0]; if (t) { t.id = people[0].id; t.sure = true; } return; }
-  L.sort((a, b) => b[0] - a[0]); const used = new Set(); for (const [s, t, p] of L) if (s > .5 && !t.id && !used.has(p.id)) { const alt = Math.max(0, ...L.filter(x => x[1] === t && x[2] !== p && !used.has(x[2].id)).map(x => x[0])); t.id = p.id; t.sure = s - alt > .035; used.add(p.id); }
-  const no = people.filter(p => !p.looks?.length), un = tracks.filter(t => !t.id); if (no.length === 1 && un.length === 1) { un[0].id = no[0].id; un[0].sure = true; }
+  const L = []; for (const t of tracks) { t.was = t.id; t.id = null; t.sure = false; t.best = 0; for (const p of people) if (p.looks?.length && t.look) { const s = like(p, t.look); t.best = Math.max(t.best, s); L.push([s + (t.was === p.id ? .02 : 0), t, p, s]); } }
+  if (people.length === 1 && !people[0].looks?.length) { const t = [...tracks].sort((a, b) => b.area - a.area)[0]; if (t) { t.id = people[0].id; t.sure = true; } return; } // roupa não registrada: vale a pessoa maior na imagem
+  L.sort((a, b) => b[0] - a[0]); const used = new Set(); for (const [s, t, p, r] of L) if (r > (t.was === p.id ? STAY : YES) && !t.id && !used.has(p.id)) { const alt = Math.max(0, ...L.filter(x => x[1] === t && x[2] !== p && !used.has(x[2].id)).map(x => x[0])); t.id = p.id; t.sure = s - alt > .035; used.add(p.id); }
 }
 export class PersonVision {
   constructor(session) { this.s = session; this.tracks = []; this.hist = []; this.n = 0; this.ok = false; this.ms = 0; this.last = -1e9; this.keep = 480; this.people = []; this.tid = 1; this.dead = false; this.err = null; }
@@ -47,11 +48,13 @@ export class PersonVision {
     for (const t of free) t.miss = (t.miss || 0) + 1; this.tracks = this.tracks.filter(t => !(t.miss > 2)); // três leituras sem a pessoa: saiu da imagem ou está atrás de algo
     this.name();
   }
-  setPeople(L) { this.people = L; this.name(); }
+  setPeople(L) { const old = new Map(this.people.map(p => [p.id, p])); this.people = L.map(p => ({ ...p, extra: JSON.stringify(old.get(p.id)?.looks) === JSON.stringify(p.looks) ? old.get(p.id)?.extra : undefined })); this.name(); }
   name() { // decide quem é, com voto ao longo do tempo para o nome não piscar
-    const L = this.tracks.filter(t => performance.now() - t.t < this.keep); assign(L, this.people); if (this.people.length < 2) return; const ids = new Set(this.people.map(p => p.id));
-    for (const t of L) { for (const [k, v] of t.votes) ids.has(k) ? t.votes.set(k, v * .85) : t.votes.delete(k); if (t.id) t.votes.set(t.id, (t.votes.get(t.id) || 0) + (t.sure ? 1 : .35)); }
+    const L = this.tracks.filter(t => performance.now() - t.t < this.keep); assign(L, this.people); if (this.people.length === 1 && !this.people[0].looks?.length) return; const ids = new Set(this.people.map(p => p.id));
+    for (const t of L) { for (const [k, v] of t.votes) ids.has(k) ? t.votes.set(k, v * (t.id ? .85 : .72)) : t.votes.delete(k); if (t.id) t.votes.set(t.id, (t.votes.get(t.id) || 0) + (t.sure ? 1 : .35)); }
     const used = new Set(); for (const t of [...L].sort((a, b) => Math.max(0, ...b.votes.values()) - Math.max(0, ...a.votes.values()))) { const e = [...t.votes].filter(x => !used.has(x[0])).sort((a, b) => b[1] - a[1]), k = e[0]; t.id = k?.[1] > .3 ? k[0] : null; t.sure = !!k && k[1] > 1.4 * (e[1]?.[1] || 0); if (t.id) used.add(t.id); }
+    // a luz muda ao longo da partida: guarda outras aparências de quem já foi reconhecido com folga pela roupa registrada
+    for (const t of L) if (t.id && t.sure && t.n > 12 && t.best > .82 && t.best < .93 && !t.cut) { const p = this.people.find(x => x.id === t.id); if (p?.looks?.length && Math.max(...p.looks.map(x => same(x, t.look))) > .80 && (p.extra?.length || 0) < 4) (p.extra ||= []).push([...t.look]); }
   }
   /** direção de tiro (espaço da câmera agora) contra as pessoas vistas: {t,id,head,dist} ou null */
   hit(dirWorld, now = performance.now()) {

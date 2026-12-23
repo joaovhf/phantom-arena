@@ -26,22 +26,23 @@ class Marker {
     this.e = new Euro(); this.o = 0; this.seen = 0; this.hp = 1; this.key = '';
   }
   draw(d) {
-    const hp = Math.round(this.hp * 60) / 60, key = [d.name, d.tag, d.dist, hp, d.ally, d.off].join('|'); if (key === this.key) return; this.key = key;
-    const g = this.g, col = d.off ? '#8b887c' : d.ally ? ALLY : FOE; g.clearRect(0, 0, W, H);
+    const hp = Math.round(this.hp * 60) / 60, key = [d.name, d.tag, d.dist, hp, d.ally, d.off, d.civ].join('|'); if (key === this.key) return; this.key = key;
+    const g = this.g, col = d.civ ? '#b9c6d2' : d.off ? '#8b887c' : d.ally ? ALLY : FOE; g.clearRect(0, 0, W, H);
     const pl = g.createLinearGradient(24, 0, W - 24, 0), k = 'rgba(16,18,12,'; pl.addColorStop(0, k + '0)'); pl.addColorStop(.18, k + '.62)'); pl.addColorStop(.82, k + '.62)'); pl.addColorStop(1, k + '0)'); g.fillStyle = pl; g.fillRect(24, 2, W - 48, 96); // placa discreta: legível em parede clara
     g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 6; g.textBaseline = 'middle'; g.lineJoin = 'miter';
     g.font = '600 34px "Barlow Condensed", sans-serif';
     let n = d.name; while (g.measureText(n).width > 250 && n.length > 3) n = n.slice(0, -2).trimEnd() + '…';
     const nw = g.measureText(n).width, x = (W - nw - 34) / 2; g.fillStyle = g.strokeStyle = col; g.lineWidth = 5;
     g.beginPath();
-    if (d.ally) { g.moveTo(x, 34); g.lineTo(x + 11, 22); g.lineTo(x + 22, 34); g.moveTo(x, 23); g.lineTo(x + 11, 11); g.lineTo(x + 22, 23); g.stroke(); } // divisa dupla
+    if (d.civ) { g.lineWidth = 4; g.arc(x + 11, 23, 11, 0, 7); g.moveTo(x + 3.5, 30.5); g.lineTo(x + 18.5, 15.5); g.stroke(); } // proibido
+    else if (d.ally) { g.moveTo(x, 34); g.lineTo(x + 11, 22); g.lineTo(x + 22, 34); g.moveTo(x, 23); g.lineTo(x + 11, 11); g.lineTo(x + 22, 23); g.stroke(); } // divisa dupla
     else { g.moveTo(x + 11, 9); g.lineTo(x + 23, 22); g.lineTo(x + 11, 35); g.lineTo(x - 1, 22); g.closePath(); g.fill(); } // losango
-    g.fillStyle = d.ally ? INK : '#f0d9d0'; g.fillText(n, x + 34, 24);
-    g.shadowBlur = 0; const bx = 62, bw = W - 124, by = 46;
+    g.fillStyle = d.ally || d.civ ? INK : '#f0d9d0'; g.fillText(n, x + 34, 24);
+    g.shadowBlur = 0; if (!d.civ) { const bx = 62, bw = W - 124, by = 46;
     g.fillStyle = 'rgba(14,15,11,.72)'; g.fillRect(bx - 2, by - 2, bw + 4, 13); g.fillStyle = col; g.fillRect(bx, by, bw * hp, 9);
-    g.fillStyle = 'rgba(14,15,11,.6)'; for (let i = 1; i < 4; i++) g.fillRect(bx + bw * i / 4 - 1, by, 2, 9);
-    g.shadowBlur = 5; g.font = '500 27px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillStyle = d.ally ? '#cfe0b8' : '#ffb3a3';
-    g.fillText([d.tag, d.dist].filter(Boolean).join('   '), W / 2, 82); g.textAlign = 'left'; g.shadowBlur = 0;
+    g.fillStyle = 'rgba(14,15,11,.6)'; for (let i = 1; i < 4; i++) g.fillRect(bx + bw * i / 4 - 1, by, 2, 9); }
+    g.shadowBlur = 5; g.font = '500 27px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillStyle = d.civ ? '#b9c6d2' : d.ally ? '#cfe0b8' : '#ffb3a3';
+    g.fillText([d.tag, d.dist].filter(Boolean).join('   '), W / 2, d.civ ? 64 : 82); g.textAlign = 'left'; g.shadowBlur = 0;
     g.fillStyle = col; g.beginPath(); g.moveTo(W / 2 - 7, 102); g.lineTo(W / 2 + 7, 102); g.lineTo(W / 2, 111); g.fill();
     this.t.needsUpdate = true;
   }

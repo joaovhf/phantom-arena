@@ -16,7 +16,7 @@ const okId = v => typeof v === 'string' && /^[\w-]{1,32}$/.test(v) ? v : undefin
 
 const gun = v => typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : undefined;
 function cleanLoadout(l) {
-  const o = { primary: gun(l?.primary), secondary: gun(l?.secondary), gloves: okId(l?.gloves), uniform: okId(l?.uniform), custom: {} };
+  const o = { primary: gun(l?.primary), secondary: gun(l?.secondary), gloves: okId(l?.gloves), uniform: okId(l?.uniform), char: okId(l?.char), face: okId(l?.face), custom: {} };
   for (const [w, c] of Object.entries(l?.custom || {}).slice(0, 12)) if (Object.hasOwn(WEAPONS, w)) {
     o.custom[w] = {}; for (const k of ['optic', 'grip', 'mag', 'finish']) if (okId(c?.[k])) o.custom[w][k] = c[k];
   }
@@ -69,7 +69,7 @@ export class HostServer {
       return this.lobby();
     }
     if (m.k === 'look') { // cores da roupa vistas por outro aparelho: 32 números, nenhuma imagem
-      const now = performance.now(); if (now - (p.lkT || -1e4) < 150) return; p.lkT = now; const q = this.roster.get(m.id); if (q && q !== p && vec(m.look, 32) && m.look.every(v => v >= 0 && v <= 1)) { q.looks = [...(q.looks || []), m.look].slice(-3); this.lobby(); } return;
+      const now = performance.now(); if (now - (p.lkT || -1e4) < 150) return; p.lkT = now; const q = this.roster.get(m.id); if (q && q !== p && vec(m.look, 32) && m.look.every(v => v >= 0 && v <= 1)) { const B = q.lookBy ||= new Map(); B.set(p.id, [...(m.first ? [] : B.get(p.id) || []), m.look].slice(-4)); q.looks = [...B.values()].flat().slice(-8); this.lobby(); } return;
     }
     if (m.k === 'bye') { this._left(nid, true); }
   }
@@ -111,19 +111,19 @@ export class HostServer {
     this.lobby();
   }
   lobby() {
-    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, gun: p.loadout.primary, uni: p.loadout.uniform, ready: p.netId === 'local' ? !!p.calib?.ok : !!p.ready && !!p.calib?.ok, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
+    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, gun: p.loadout.primary, uni: p.loadout.uniform, chr: p.loadout.char, ready: p.netId === 'local' ? !!p.calib?.ok : !!p.ready && !!p.calib?.ok, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
   }
   setCfg(c) { if (this.phase === 'live') return; Object.assign(this.cfg, c); this.lobby(); }
   setMap(map) { this.map = slim(map); this._all({ k: 'map', map: this.map }); this.lobby(); }
   /* reconhecimento automático: melhora o mapa a qualquer momento, inclusive durante a partida */
   updateMap(map) { const m = slim(map); if (this.match && this.phase === 'live' && !this.match.setMap(m)) return false; this.map = m; this._all({ k: 'map', map: m }); return true; }
   /* só o dono da sala inicia, e só com todos prontos. Devolve o motivo quando ainda não dá. */
-  blocked() {
+  blocked(skip = false) {
     const on = [...this.roster.values()].filter(p => p.conn), w = on.filter(p => !p.calib?.ok || (p.netId !== 'local' && !p.ready)); if (this.phase === 'live') return 'A partida já começou.';
     if (this.cfg.free && on.length < 2) return 'Falta alguém entrar na sala.'; if (w.length) return 'Falta ficar pronto: ' + w.map(p => p.name).join(', ');
-    if (this.cfg.free && on.length > 2 && on.filter(p => !p.looks?.length).length > 1) return 'Falta registrar as roupas.'; return null;
+    const u = on.filter(p => !p.looks?.length); if (this.cfg.free && u.length && !(skip && on.length === 2)) return 'Falta mostrar para a câmera: ' + u.map(p => p.name).join(', '); return null;
   }
-  tryStart() { const b = this.blocked(); if (!b) this.start(); return b; }
+  tryStart(skip = false) { const b = this.blocked(skip); if (!b) this.start(); return b; }
   start() {
     if (this.phase === 'live') return;
     const map = this.map || EMPTY_MAP;

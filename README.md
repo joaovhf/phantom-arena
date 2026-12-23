@@ -13,7 +13,7 @@ Sem câmera por perto? **Treinar sem câmera** usa um ambiente virtual.
 2. Cada um toca em **Abrir a câmera** no próprio celular. Não há nada para alinhar.
 3. O convidado toca em **Estou pronto**; só o dono da sala inicia. Aponte para a pessoa: a mira fica vermelha e o tiro conta.
 
-Como funciona: um detector de pessoas (MediaPipe) roda no próprio celular, a imagem não sai dele. O aparelho informa quem estava na mira; o anfitrião confere cadência, munição, vida e dano. Com três ou mais jogadores, uma pessoa registra a roupa de cada um na sala de espera, apontando e tocando no nome.
+Como funciona: um detector de pessoas (MediaPipe) roda no próprio celular, a imagem não sai dele. O aparelho informa quem estava na mira; o anfitrião confere cadência, munição, vida e dano. Antes de iniciar, uma pessoa registra a roupa de cada um na sala de espera, apontando e tocando no nome.
 
 ## Jogar juntos contra bots
 Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o anfitrião abre a câmera em **Automático**; o convidado encosta o celular no dele e os dois andam dois passos. Alternativas: dois pontos no chão com um terceiro de conferência, ou `marcador.html` impresso (quadrado preto com 15 cm).
@@ -29,12 +29,12 @@ Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o
 | Interface e identificação acima da cabeça | `js/app.js`, `js/ui/` |
 
 ## Testes
-`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/audio.mjs`, `node test/ttk.mjs`, `node test/store.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
+`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`, `node test/zoompage.mjs`, `node test/store.mjs [main|shop|copy|room|old]`, `node test/audio.mjs`, `node test/ttk.mjs`, `node test/store.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
 
 ## Limitações conhecidas
 - O relay de reserva cifra o tráfego com uma chave derivada do código da sala. Quem tem o código e altera o próprio programa consegue se passar por outro convidado nesse caminho. Jogue com pessoas de confiança.
 - O anfitrião é um dos celulares: se ele fechar o jogo, a partida acaba. Em segundo plano, ela para.
-- No duelo, qualquer pessoa na mira pode ser tomada pelo adversário quando há só dois jogadores. Com três ou mais, roupas parecidas confundem. A arma não sabe de onde veio o tiro recebido.
+- Quem não foi registrado aparece como NÃO JOGA e não toma dano. O reconhecimento é pelas cores da roupa: roupas muito parecidas (dois ternos escuros, por exemplo) confundem. Ao iniciar sem registrar, a pessoa maior na imagem vale como adversário. A arma não sabe de onde veio o tiro recebido.
 - No giroscópio, contra bots, não há deslocamento: cada pessoa joga parada no lugar.
 - No iPhone, o reconhecimento usa pontos visuais: paredes lisas, sem quadros nem textura, podem não ser encontradas. Há correção à mão.
 - No giroscópio não há reconhecimento do ambiente.
@@ -43,4 +43,4 @@ Licenças de modelos, sons e bibliotecas: `assets/CREDITS.md`.
 
 ## Usuário, pontos e loja
 
-Nome, nível, pontos, armas e roupas ficam no navegador (`js/profile.js`, sem servidor). Preços em `PRICES` e `UNIFORMS`; pontos por partida em `record()`. Em **Perfil > Guardar cópia** sai um link que leva o usuário para outro celular.
+Nome, nível, pontos, personagens, máscaras, armas e roupas ficam no navegador (`js/profile.js`, sem servidor). Preços em `PRICES`, `UNIFORMS`, `CHARS` e `FACES`; pontos por partida em `record()`. Em **Perfil > Guardar cópia** sai um link que leva o usuário para outro celular.

@@ -74,3 +74,9 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #cross.on i{background:#ff5a3c!important}#cross.on{filter:drop-shadow(0 0 3px #ff5a3c)}
 .kit .opt{padding:9px 12px}.kit .opt b{font-size:19px}.opt.sw{display:flex;align-items:center;gap:12px}.opt.sw i{width:34px;height:34px;flex:none}.page.see .opts.kit{grid-template-columns:1fr 1fr}
 .nav button{white-space:nowrap}.nav{gap:18px}
+html,body{touch-action:pan-y}#overlay,#overlay *{touch-action:none}#sheet .panel,#sheet .panel *{touch-action:pan-y}
+#cross.civ i{background:#b9c6d2!important;opacity:.35}#cross.civ::before,#cross.civ::after{content:"";position:absolute;width:30px;height:3px;left:-15px;top:-1.5px;background:#b9c6d2;box-shadow:0 0 3px #000;transform:rotate(45deg)}#cross.civ::after{transform:rotate(-45deg)}
+.opts.pic .opt{padding:6px 10px 6px 6px}.opts.pic img{width:52px;height:66px;object-fit:cover;flex:none;background:#30342a}.seg.tabs{margin:4px 0 12px;position:sticky;top:52px;z-index:1;background:#12140e;padding-bottom:6px}.seg.tabs button{padding:6px 8px;font-size:16px}
+.page.see .cta.stick{position:sticky;bottom:0;background:#12140e;padding:8px 0;z-index:1;margin-top:10px}.cta.stick .btn{min-height:50px}
+#chl{position:fixed;left:25vw;bottom:24px;transform:translateX(-50%);z-index:3;color:var(--mut);font:500 18px var(--cd);pointer-events:none}
+#ui:has(.stick){scroll-padding:112px 0 76px}

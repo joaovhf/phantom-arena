@@ -1,0 +1,39 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script type="module">
+import * as T from 'three';import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';import {MeshoptSimplifier as MS} from 'three/addons/libs/meshopt_simplifier.module.js';
+await MS.ready;
+const J=['Pelvis','Spine','Spine1','Spine2','Neck','Head'];const P={Pelvis:null,Spine:'Pelvis',Spine1:'Spine',Spine2:'Spine1',Neck:'Spine2',Head:'Neck'};
+for(const s of 'LR'){let c=[['Clavicle','Spine2'],['UpperArm','L_Clavicle'],['Forearm','L_UpperArm'],['Hand','L_Forearm'],['Thigh','Pelvis'],['Calf','L_Thigh'],['Foot','L_Calf'],['Toe0','L_Foot']];
+ for(let f=0;f<5;f++)c.push(['Finger'+f,'L_Hand'],['Finger'+f+'1','L_Finger'+f],['Finger'+f+'2','L_Finger'+f+'1']);
+ for(const[n,p]of c){J.push(s+'_'+n);P[s+'_'+n]=p.replace(/^L_/,s+'_')}}
+const slot={head:[0,0,512,512],helmet:[512,0,512,512],hat:[512,0,512,512],equipment:[0,512,512,512],mask:[0,512,512,512],opacity:[0,512,512,512],pistol:[512,512,256,256]};
+const FL=new T.Matrix4().makeRotationY(Math.PI).multiply(new T.Matrix4().makeScale(.01,.01,.01));
+const SKIP=/machinegun|shotgun|flashlight|knife/, GLASS={cf:1,bf:1,sm:1};
+async function load(file){const g=await new FBXLoader().loadAsync('/test/_tmp/'+file+'.fbx');g.updateMatrixWorld(true);let m;g.traverse(o=>{if(o.isSkinnedMesh)m=o});
+ const bind={};m.skeleton.bones.forEach((b,k)=>{const M=FL.clone().multiply(m.skeleton.boneInverses[k].clone().invert());bind[b.name.replace('Bip01_','')]=new T.Vector3().setFromMatrixPosition(M)});
+ const map=m.skeleton.bones.map(b=>{let n=b;while(n){const k=J.indexOf(n.name.replace('Bip01_',''));if(k>=0)return k;n=n.parent}return 0});
+ const G=FL.clone().multiply(m.bindMatrix);const geo=m.geometry;const mats=[].concat(m.material);
+ const pos=geo.attributes.position,nor=geo.attributes.normal,uv=geo.attributes.uv,si=geo.attributes.skinIndex,sw=geo.attributes.skinWeight;
+ const parts={};let ur=[9,-9,9,-9];
+ for(const gr of geo.groups){const name=mats[gr.materialIndex].name.replace(/^[a-z]+\d+_/,'');const p=parts[name]??={v:[]};
+  for(let k=gr.start;k<gr.start+gr.count;k++){const a=new T.Vector3().fromBufferAttribute(pos,k).applyMatrix4(G),n=new T.Vector3().fromBufferAttribute(nor,k).transformDirection(G);
+   const w={};for(let c=0;c<4;c++){const ww=sw.getComponent(k,c);if(ww>0){const b=map[si.getComponent(k,c)];w[b]=(w[b]||0)+ww}}
+   p.v.push({a,n,u:uv.getX(k),t:1-uv.getY(k),w})}}
+ for(const k in parts){const v=parts[k].v;console.log(file,k,v.length/3,'uv',Math.min(...v.map(x=>x.u)).toFixed(2),Math.max(...v.map(x=>x.u)).toFixed(2),Math.min(...v.map(x=>x.t)).toFixed(2),Math.max(...v.map(x=>x.t)).toFixed(2),'y',Math.min(...v.map(x=>x.a.y)).toFixed(2),Math.max(...v.map(x=>x.a.y)).toFixed(2))}
+ return{bind,parts}}
+window.RES={};
+function build(name,m,glassy){const out={},bins=[];let off=0;const put=a=>{const u=new Uint8Array(a.buffer,a.byteOffset,a.byteLength),o=off;bins.push(u);off+=u.length;while(off%4){bins.push(new Uint8Array(1));off++}return[o,a.length]};
+ const pos=[],nor=[],uv=[],si=[],sw=[],mat=[];
+ for(const[nm,p]of Object.entries(m.parts)){if(SKIP.test(nm))continue;const S0=slot[nm];if(nm!='body'&&!S0){console.log('!! sem espaço',name,nm);continue}
+  for(const v of p.v){pos.push(v.a.x,v.a.y,v.a.z);nor.push(v.n.x,v.n.y,v.n.z);const fr=x=>x<0||x>1?x-Math.floor(x):x;let u=fr(v.u),t=fr(v.t);if(S0){u=(S0[0]+1+u*(S0[2]-2))/1024;t=(S0[1]+1+t*(S0[3]-2))/1024}uv.push(u,t);
+  let e=Object.entries(v.w).sort((a,b)=>b[1]-a[1]).slice(0,4);const S=e.reduce((a,b)=>a+b[1],0);while(e.length<4)e.push([0,0]);let q=e.map(x=>Math.round(x[1]/S*255));q[0]+=255-q.reduce((a,b)=>a+b,0);si.push(...e.map(x=>+x[0]));sw.push(...q);mat.push(nm=='body'?0:nm=='opacity'&&glassy?2:1)}}
+ let g=new T.BufferGeometry();const F=(n,a,k)=>g.setAttribute(n,new T.BufferAttribute(new Float32Array(a),k));F('position',pos,3);F('normal',nor,3);F('uv',uv,2);F('skinIndex',si,4);F('skinWeight',sw,4);F('m',mat,1);g=mergeVertices(g,1e-4);
+ const at=g.attributes,n=at.position.count,idx=[[],[],[]],ix=g.index.array;for(let i=0;i<ix.length;i+=3)idx[at.m.array[ix[i]]].push(ix[i],ix[i+1],ix[i+2]);
+ const all=[idx[0],idx[1],...(idx[2].length?[idx[2]]:[])].map(a=>new Uint16Array(a));console.log(name,'verts',n,'tris',all.map(a=>a.length/3).join(),'olho',m.eye);
+ Object.assign(out,{n,eye:m.eye,bind:J.map(j=>m.bind[j].toArray().map(v=>+v.toFixed(5))),pos:put(new Float32Array(at.position.array)),nor:put(Int8Array.from(at.normal.array,v=>Math.round(v*127))),uv:put(Uint16Array.from(at.uv.array,v=>Math.round(v*65535))),si:put(Uint8Array.from(at.skinIndex.array)),sw:put(Uint8Array.from(at.skinWeight.array)),idx:all.map(put)});
+ const A=new Uint8Array(off);let o=0;for(const b of bins){A.set(b,o);o+=b.length}let s='';for(let i=0;i<A.length;i+=8190)s+=btoa(String.fromCharCode(...A.subarray(i,i+8190)));RES[name]={json:JSON.stringify(out),b64:s}}
+const eyes=b=>{const k=Object.keys(b).filter(n=>/^[LR]?_?.*Eye$/i.test(n)&&!/brow|lid|blink/i.test(n));return k.length?k.reduce((a,n)=>a.add(b[n]),new T.Vector3()).multiplyScalar(1/k.length).toArray().map(v=>+v.toFixed(4)):null};
+for(const[id,f]of Object.entries({mf:'Military_Female_01',cf:'Police_Female_01',sf:'Security_Female_01',rf:'Sports_Female_02',bf:'Fire_Female_01',sm:'Police_Male_02',pm:'Police_Male_04',vm:'Police_Male_06',nf:'Military_Female_02'})){if(new URLSearchParams(location.search).get('only')?.split(',').includes(id)===false)continue;const m=await load(f);if(id==='nf')delete m.parts.helmet;m.eye=eyes(m.bind);build(id,m,GLASS[id])}
+window.DONE=1;
+</script>

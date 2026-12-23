@@ -47,36 +47,57 @@ export function loadKit(onProgress) {
   return loading;
 }
 
+// ---------- personagens escolhidos pelo jogador: cada um é baixado só quando aparece ----------
+const extra = {};
+export const hasModel = id => !!A.models[id];
+export function loadChar(id) {
+  if (A.models[id]) return Promise.resolve(); return extra[id] ??= (async () => {
+    const U = BASE + 'x/', tl = new THREE.TextureLoader(), T = async n => { const t = await tl.loadAsync(U + n + '.webp'); t.flipY = false; t.anisotropy = 2; t.colorSpace = n.endsWith('_c') ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+    const [m, buf, ...t] = await Promise.all([fetch(U + id + '.json').then(r => r.json()), fetch(U + id + '.bin').then(r => r.arrayBuffer()), ...['body_' + id + '_c', 'body_' + id + '_n', 'kit_' + id + '_c', 'kit_' + id + '_n'].map(T)]), at = (C, d, k, n) => new THREE.BufferAttribute(new C(buf, d[0], d[1]), k, n);
+    const n8 = new Int8Array(buf, m.nor[0], m.nor[1]), n4 = new Int8Array(m.n * 4); for (let i = 0; i < m.n; i++) n4.set(n8.subarray(i * 3, i * 3 + 3), i * 4);
+    const attrs = { position: at(Float32Array, m.pos, 3), normal: new THREE.BufferAttribute(n4, 4, true), uv: at(Uint16Array, m.uv, 2, true), skinIndex: at(Uint8Array, m.si, 4), skinWeight: at(Uint8Array, m.sw, 4, true) };
+    const geo = m.idx.map(d => { const g = new THREE.BufferGeometry(); for (const a in attrs) g.setAttribute(a, attrs[a]); g.setIndex(at(Uint16Array, d, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .95, 0), 1.6); return g; });
+    A.models[id] = { x: true, eye: m.eye, bind: m.bind.map(b => new THREE.Vector3(...b)), geo: [geo[0], geo[1], geo[0], geo[1]], glass: geo[2], tex: { body: [t[0], t[1]], kit: [t[2], t[3]] } };
+  })().catch(e => { delete extra[id]; throw e; });
+}
+function eyeOf(model) { // altura dos olhos vem do esqueleto; a profundidade, da própria pele do rosto
+  const M = A.models[model]; if (M.eyeV) return M.eyeV; const e = M.eye || [0, 1.686, -.094], g = M.geo[1], P = g.attributes.position, U = g.attributes.uv, h = M.x ? .5 : .4; let z = 9; for (const i of g.index.array) if (U.getX(i) < .5 && U.getY(i) < h && Math.abs(P.getY(i) - e[1]) < .012 && Math.abs(P.getX(i)) < .045) z = Math.min(z, P.getZ(i));
+  return M.eyeV = new THREE.Vector3(0, e[1], z < 9 ? z + .014 : e[2]);
+}
+export const glassMaterial = () => glassM ??= new THREE.MeshStandardMaterial({ color: 0x1d2326, roughness: .12, metalness: .35, transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false }); let glassM = null;
+
 // ---------- uniforms ----------
+import { maskTexture, maskMode, MASK_V, MASK_VB, MASK_F } from './masks.js';
 import { CAMO, CAMO_GLSL } from './camo.js';
 export const UNIFORMS = { // [tint, how much of the original digital camo hue is replaced]
-  olive: [0x7d8058, .88], coyote: [0xa88c66, .9], grey: [0x7c8084, .85], navy: [0x4c5768, .9], acu: [0x8a9088, .25], selva: [0x5a5a3c, .95], deserto: [0xa88c66, .95], neve: [0xc4c8c6, .95], black: [0x3b3c3e, .92],
+  orig: [0xffffff, 0],  olive: [0x7d8058, .88], coyote: [0xa88c66, .9], grey: [0x7c8084, .85], navy: [0x4c5768, .9], acu: [0x8a9088, .25], selva: [0x5a5a3c, .95], deserto: [0xa88c66, .95], neve: [0xc4c8c6, .95], black: [0x3b3c3e, .92],
 };
 const ALIAS = { oliva: 'olive', green: 'olive', verde: 'olive', tan: 'coyote', desert: 'coyote', areia: 'coyote', urban: 'grey', gray: 'grey', cinza: 'grey', azul: 'navy', preto: 'black' };
 export const uniformKey = u => UNIFORMS[u] ? u : ALIAS[String(u || '').toLowerCase()] || Object.keys(UNIFORMS).find(k => String(u || '').toLowerCase().includes(k)) || null;
 const mats = new Map();
-export function material(kind, model, uni, { mask = false, extra = false } = {}) {
-  const key = [A.models[model].tex[kind][0].uuid, uni, mask, extra].join();
+export function material(kind, model, uni, { mask = false, extra = false, face = 'none' } = {}) {
+  const X = !!A.models[model].x, key = [A.models[model].tex[kind][0].uuid, uni, mask, extra, face].join();
   if (mats.has(key)) return mats.get(key);
   const [map, nrm] = A.models[model].tex[kind]; const [tint, amt] = UNIFORMS[uni];
   const m = new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(1, -1), roughness: .88, metalness: 0, vertexColors: extra, side: extra ? THREE.DoubleSide : THREE.FrontSide });
-  m.envMapIntensity = .9;
+  m.envMapIntensity = .9; if (X && kind === 'kit') { m.alphaTest = .45; m.side = THREE.DoubleSide; }
   const u = { uTint: { value: new THREE.Color(tint) }, uAmt: { value: amt }, uMask: { value: mask ? 1 : 0 }, uPat: { value: CAMO[uni] ? 1 : 0 }, uK: { value: (CAMO[uni] || [0, 0, 0, 0]).map(c => new THREE.Color(c)) } };
+  if (kind === 'kit') Object.assign(u, { uEye: { value: eyeOf(model) }, tMask: { value: maskMode(face) ? maskTexture(face) : null }, uMode: { value: maskMode(face) }, uHead: { value: new THREE.Vector2(.5, X ? model === 'rf' && maskMode(face) === 1 ? 1 : .5 : .4) } });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTint;uniform float uAmt,uMask;float vSkin;' + CAMO_GLSL)
+    Object.assign(s.uniforms, u); if (kind === 'kit') s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + MASK_V).replace('#include <begin_vertex>', '#include <begin_vertex>' + MASK_VB);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTint;uniform float uAmt,uMask;float vSkin,vMk;' + CAMO_GLSL + (kind === 'kit' ? MASK_F : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
-        { float mk=texture2D(normalMap,vNormalMapUv).b; vSkin=1.-mk; float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+        { float mk=texture2D(normalMap,vNormalMapUv).b; vSkin=1.-mk; float l=dot(diffuseColor.rgb,vec3(.3,.59,.11)); ${X ? 'float av=dot(texture2D(map,vMapUv,4.5).rgb,vec3(.3,.59,.11)); l=mix(l,clamp(l/max(av,.002),.45,1.7)*.22,uAmt);' : ''}
           vec3 cloth=mix(diffuseColor.rgb*.92,uTint*l*3.3,uAmt); if(uPat>.5) cloth=camo(vNormalMapUv*24.)*(.62+l*1.5);
           ${kind === 'kit' ? `vec2 hu=vNormalMapUv*vec2(2.,2.5); vec2 e=(hu-vec2(.5,.279))/vec2(.155,.037); float open=1.-smoothstep(.85,1.05,length(vec2(pow(abs(e.x),2.),pow(abs(e.y),2.))));
           float rib=.8+.2*sin(hu.x*520.)*sin(hu.y*300.); float bal=uMask*step(hu.y,.655)*step(hu.x,1.)*(1.-open);
           vec3 skin=mix(diffuseColor.rgb,(uTint*.32+.012)*rib*(.75+l*.9),bal);` : 'vec3 skin=diffuseColor.rgb;'}
-          diffuseColor.rgb=mix(skin,cloth,mk); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.58,vSkin*(1.-uMask));')
+          diffuseColor.rgb=mix(skin,cloth,mk); ${kind === 'kit' ? 'vMk=maskAt(vNormalMapUv); if(vMk>0.) diffuseColor.rgb=mix(diffuseColor.rgb,maskCol(),vMk);' : 'vMk=0.;'} }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor,.58,vSkin*(1.-uMask)),.86,vMk);')
       .replace('#include <normal_fragment_maps>', `
         { vec2 nxy=texture2D(normalMap,vNormalMapUv).xy*2.-1.; vec3 mapN=vec3(nxy*normalScale,sqrt(max(.05,1.-dot(nxy,nxy)))); normal=normalize(tbn*mapN); }`);
   };
-  m.customProgramCacheKey = () => 'soldier-' + kind; mats.set(key, m); return m;
+  m.customProgramCacheKey = () => 'soldier-' + kind + X; mats.set(key, m); return m;
 }
 const bandMats = {};
 export function bandMaterial(team) {

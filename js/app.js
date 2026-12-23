@@ -1,6 +1,6 @@
 // Direção do aplicativo: telas, fluxo de sala, entrada em RA e ciclo de partida.
 import * as THREE from 'three';
-import { profile as P, save, level, levelOf, xpFor, rankOf, unlocked, UNIFORMS, ACH, record, PRICES, owns, priceOf, buy, backup, readBackup, restore } from './profile.js';
+import { CHARS, FACES, charOf, profile as P, save, level, levelOf, xpFor, rankOf, unlocked, UNIFORMS, ACH, record, PRICES, owns, priceOf, buy, backup, readBackup, restore } from './profile.js';
 import { WEAPONS, ATTACHMENTS, resolveWeapon } from './sim/weapons.js';
 import { loadWeaponAssets } from './art/weapons3d.js';
 import { loadSoldierAssets, createSoldier } from './art/soldiers.js';
@@ -41,18 +41,22 @@ const shop = (k, id) => { const c = priceOf(k, id), d = c - P.coins; return d > 
 const S = {
   home() {
     const l = level(), a = xpFor(l), b = xpFor(l + 1);
-    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 7</p></div>
+    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 8</p></div>
     <div><button class="who" data-go="profile"><span><b>${esc(P.name || 'Operador')}</b><small>Nível ${l}, ${rankOf(l)}, ${pts(P.coins)}</small></span><span class="bar"><i style="transform:scaleX(${Math.min(1, (P.xp - a) / (b - a))})"></i></span></button>
     <div class="acts"><button class="btn pri" data-go="solo">Jogar contra bots</button><button class="btn" data-go="create">Criar partida</button><button class="btn" data-go="join">Entrar</button></div>
-    <div class="nav"><button data-act="kit">Arma e roupa</button><button data-go="armory">Arsenal</button><button data-go="gear">Equipamento</button><button data-go="settings">Ajustes</button></div></div></div>`;
+    <div class="nav"><button data-act="kit">Personagem</button><button data-go="armory">Arsenal</button><button data-go="gear">Equipamento</button><button data-go="settings">Ajustes</button></div></div></div>`;
   },
-  /* escolha de quem você é: nome, arma e roupa. Abre sozinha na primeira vez */
+  /* escolha de quem você é: nome, personagem, máscara, cor e arma. Abre sozinha na primeira vez */
   kit() {
-    const l = P.loadout, g = app.kg ||= l.primary, u = app.ku ||= l.uniform, first = !P.setup;
-    return `<div class="page see">${first ? '<div class="hd"><h2>Seu soldado</h2></div>' : head('Seu soldado', 'back').replace('data-go="back"', 'data-act="kitok"')}<div class="gap3d"></div><p class="note" style="margin-top:0">Você tem <b>${pts(P.coins)}</b>. Vitória vale 100, partida concluída 30, cada eliminação 5.</p>
-    ${name()}<p class="lab">Arma</p><div class="opts kit">${Object.values(WEAPONS).filter(w => w.id !== 'pistol').map(w => `<button class="opt ${g === w.id ? 'sel' : ''}" data-set="kg" data-v="${w.id}"><b>${w.cat}</b><small>${w.name}, ${owns('w', w.id) ? l.primary === w.id ? 'em uso' : 'sua' : pts(PRICES[w.id])}</small></button>`).join('')}</div>${owns('w', g) ? '' : `<div class="cta">${shop('w', g)}</div>`}
-    <p class="lab">Roupa</p><div class="opts kit">${UNIFORMS.map(x => `<button class="opt sw ${u === x.id ? 'sel' : ''}" data-set="ku" data-v="${x.id}"><i style="background:linear-gradient(135deg,${x.c.map((c, i) => `${c} ${i * 100 / x.c.length}% ${(i + 1) * 100 / x.c.length}%`).join(',')})"></i><span><b>${x.name}</b><small>${owns('u', x.id) ? l.uniform === x.id ? 'em uso' : 'sua' : pts(x.price)}</small></span></button>`).join('')}</div>${owns('u', u) ? '' : `<div class="cta">${shop('u', u)}</div>`}
-    <div class="cta"><button class="btn pri" data-act="kitok">${first ? 'Salvar e continuar' : 'Pronto'}</button></div><p class="note">${first ? 'Já tem um usuário em outro celular? <button data-go="profile" style="text-decoration:underline;min-height:44px">Trazer meu usuário</button>' : 'Você leva também a pistola. Miras e acessórios ficam no Arsenal.'}</p></div>`;
+    const l = P.loadout, k = app.kt ||= { tab: 'c' }, first = !P.setup, T = { c: 'Personagem', m: 'Máscara', u: 'Cor da roupa', w: 'Arma' }, FL = { c: 'char', m: 'face', u: 'uniform', w: 'primary' }, f = FL[k.tab], cur = k[k.tab] ||= l[f], C = charOf(k.c || l.char);
+    const st = (id, p) => owns(k.tab, id) ? l[f] === id ? 'em uso' : 'liberado' : pts(p), opt = (id, n, p, pic = '') => `<button class="opt ${pic ? 'sw' : ''} ${cur === id ? 'sel' : ''}" data-set="kt-${k.tab}" data-v="${id}">${pic}<span><b>${n}</b><small>${st(id, p)}</small></span></button>`;
+    const img = n => `<img src="assets/soldiers/x/t_${n}.webp" alt="" loading="lazy">`, chars = (g, n) => `<p class="lab">${n}</p><div class="opts kit pic">${CHARS.filter(c => c.g === g).map(c => opt(c.id, c.name, c.price, img(c.id))).join('')}</div>`;
+    const body = k.tab === 'c' ? chars('m', 'Mulheres') + chars('h', 'Homens') + chars('c', 'Rosto coberto') : k.tab === 'm' ? `${C.noFace ? `<p class="note">${C.name} já usa máscara de ar. A sua escolha aparece nos outros personagens.</p>` : ''}<div class="opts kit pic">${FACES.map(x => opt(x.id, x.name, x.price, img('m_' + x.id))).join('')}</div>`
+      : k.tab === 'u' ? `<div class="opts kit">${UNIFORMS.map(x => opt(x.id, x.name, x.price, `<i style="background:linear-gradient(135deg,${x.c.map((c, i) => `${c} ${i * 100 / x.c.length}% ${(i + 1) * 100 / x.c.length}%`).join(',')})"></i>`)).join('')}</div>`
+      : `<div class="opts kit">${Object.values(WEAPONS).filter(w => w.id !== 'pistol').map(w => opt(w.id, w.cat, PRICES[w.id])).join('')}</div><p class="note">Você leva também a pistola. Miras e acessórios ficam no Arsenal.</p>`;
+    return `<div class="page see">${first ? '<div class="hd"><h2>Seu soldado</h2></div>' : head('Seu soldado', 'back').replace('data-go="back"', 'data-act="kitok"')}<div class="gap3d"></div>${first ? name() : ''}
+    <div class="seg tabs">${Object.entries(T).map(([id, n]) => `<button data-set="ktab" data-v="${id}" class="${k.tab === id ? 'sel' : ''}">${n}</button>`).join('')}</div>${body}
+    <div class="cta stick">${owns(k.tab, cur) ? '' : shop(k.tab, cur)}<button class="btn ${owns(k.tab, cur) ? 'pri' : ''}" data-act="kitok">${first ? 'Salvar e continuar' : 'Pronto'}</button></div><p class="note">Você tem <b>${pts(P.coins)}</b>. Vitória vale 100, partida concluída 30, cada eliminação 5.</p>${first ? '<p class="note">Já tem um usuário em outro celular? <button data-go="profile" style="text-decoration:underline;min-height:44px">Trazer meu usuário</button></p>' : ''}</div>`;
   },
   solo() { return `<div class="page">${head('Contra bots')}${modes('solo')}<p class="lab">Dificuldade</p>${seg('difficulty', DIFF.map((n, i) => [i, n]), app.cfg.difficulty)}${time()}
     <div class="cta"><button class="btn pri" data-act="solo-ar" ${app.caps.camera && app.caps.secure ? '' : 'disabled'}>Jogar com a câmera</button><button class="btn" data-act="solo-sim">Treinar sem câmera</button></div>${capNote()}</div>`; },
@@ -65,8 +69,8 @@ const S = {
     return `<div class="page">${head('Sala', 'leave')}<div class="two"><div><div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
     <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div><p class="note">Todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi.</p></div><div>
     <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
-    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}<br><small>${WEAPONS[p.gun]?.cat || ''}, ${uniName(p.uni)}</small></b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? app.cfg.free ? 'pronto' : 'alinhado' : app.cfg.free ? 'falta abrir a câmera' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
-    <div class="cta" style="margin-top:8px"><button class="btn" data-act="kit" ${L?.phase === 'live' ? 'disabled' : ''}>Trocar arma e roupa</button></div>
+    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}<br><small>${charOf(p.chr).name}, ${WEAPONS[p.gun]?.cat.toLowerCase() || ''}</small></b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? app.cfg.free ? 'pronto' : 'alinhado' : app.cfg.free ? 'falta abrir a câmera' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
+    <div class="cta" style="margin-top:8px"><button class="btn" data-act="kit" ${L?.phase === 'live' ? 'disabled' : ''}>Trocar personagem e arma</button></div>
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
     ${host && !app.cfg.free ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'reconhecido pela câmera ao abrir'}</small></div></div>` : ''}
     <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${app.cfg.free ? 'Abrir a câmera' : ok ? 'Refazer alinhamento' : host ? 'Abrir a câmera' : 'Alinhar com o anfitrião'}</button>
@@ -89,8 +93,8 @@ const S = {
   profile() {
     const s = P.stats, l = level(), n = (v, t) => `<div><b>${v}</b><small>${t}</small></div>`;
     return `<div class="page">${head('Perfil')}${name()}<p class="lab">Nível ${l}, ${rankOf(l)}</p><div class="bar"><i style="transform:scaleX(${(P.xp - xpFor(l)) / (xpFor(l + 1) - xpFor(l))})"></i></div><p class="note">${P.xp} XP. Próximo nível em ${xpFor(l + 1) - P.xp} XP.</p>
-    <p class="lab">${pts(P.coins)}</p><p class="note">Use os pontos para comprar armas e roupas. Vitória vale 100, partida concluída 30, cada eliminação 5.</p>
-    <p class="lab">Seu usuário</p><p class="note">Fica salvo neste navegador: nome, nível, pontos, armas e roupas. Guarde uma cópia para usar em outro celular ou recuperar se os dados do navegador forem apagados.</p>
+    <p class="lab">${pts(P.coins)}</p><p class="note">Use os pontos para comprar personagens, máscaras, roupas e armas. Vitória vale 100, partida concluída 30, cada eliminação 5.</p>
+    <p class="lab">Seu usuário</p><p class="note">Fica salvo neste navegador: nome, nível, pontos, personagens, armas e roupas. Guarde uma cópia para usar em outro celular ou recuperar se os dados do navegador forem apagados.</p>
     <div class="cta"><button class="btn" data-act="bkp">Guardar cópia</button></div><p class="lab">Trazer um usuário salvo</p><input class="fld" id="bk" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole aqui o link da cópia"><div class="cta"><button class="btn" data-act="rst">Trazer usuário</button></div>
     <p class="lab">Estatísticas</p><div class="st">${n(s.matches, 'Partidas')}${n(s.wins, 'Vitórias')}${n(s.kills, 'Eliminações')}${n(s.deaths ? (s.kills / s.deaths).toFixed(1).replace('.', ',') : s.kills, 'Elim. por baixa')}${n(s.shots ? Math.min(100, Math.round(s.hits / s.shots * 100)) + '%' : '0%', 'Precisão')}${n(s.bestWave, 'Melhor onda')}</div>
     <p class="lab">Conquistas</p><div class="rows">${ACH.map(a => `<div class="row"><span><b>${a[1]}</b><br><small>${a[2]}</small></span>${P.ach.includes(a[0]) ? '<span class="ok">Concluída</span>' : ''}</div>`).join('')}</div>
@@ -117,10 +121,10 @@ const capNote = () => { const c = app.caps; return `<p class="note ${c.camera ? 
 
 app.go = (s) => {
   if (s === 'leave') { leave(); s = 'home'; } if (s === 'back') s = app.back || 'home'; if (s === 'home' && !P.setup) s = 'kit';
-  if (s === 'kit' && app.screen !== 'kit') app.kg = app.ku = null; // a prévia começa sempre no que está em uso
+  if (s === 'kit' && app.screen !== 'kit') app.kt = null; // a prévia começa sempre no que está em uso
   const same = app.screen === s, y = ui.scrollTop; app.screen = s; if (s === 'create' && !MODES[app.cfg.mode].multi) app.cfg.mode = 'ffa'; if (s === 'solo' && !MODES[app.cfg.mode].solo) app.cfg.mode = 'survival';
   ui.innerHTML = S[s](); ui.scrollTop = same ? y : 0; ui.hidden = false;
-  const l = P.loadout; if (app.stage) app.stage.side = s === 'kit'; if (app.stage) if (s === 'armory') app.stage.weapon(app.aw, l.custom[app.aw]); else if (s === 'gear') app.stage.hands(app.vm, l.primary, l.custom[l.primary], l); else app.stage.home(s === 'kit' ? { ...l, primary: app.kg, uniform: app.ku } : l);
+  const l = P.loadout; if (app.stage) app.stage.side = s === 'kit'; if (app.stage) if (s === 'armory') app.stage.weapon(app.aw, l.custom[app.aw]); else if (s === 'gear') app.stage.hands(app.vm, l.primary, l.custom[l.primary], l); else { app.stage.zoomFace = s === 'kit' && app.kt?.tab === 'm'; const k = s === 'kit' && app.kt || {}; app.stage.home({ ...l, primary: k.w || l.primary, uniform: k.u || l.uniform, char: k.c || l.char, face: k.m || l.face }); }
   if (s === 'lobby') qr();
 };
 const redraw = s => { if (app.screen === s && !app.session && !app.flow && !app.opening) app.go(s); }; // com a câmera abrindo, a sala não pode voltar por cima
@@ -133,7 +137,8 @@ ui.addEventListener('click', e => {
   const { go, act, set, v } = b.dataset; if (go) return app.go(go); if (act) { if (act === 'calib' || act === 'solo-ar') askMotion().catch(() => { }); return ACT[act](b); } // o iPhone só pergunta sobre os sensores dentro do toque
   if (set) {
     if (set === 'team') return app.link?.send({ k: 'me', team: v });
-    if (set === 'kg') { app.kg = v; if (owns('w', v)) P.loadout.primary = v; } else if (set === 'ku') { app.ku = v; if (owns('u', v)) P.loadout.uniform = v; }
+    if (set === 'ktab') { app.kt.tab = v; app.screen = null; app.kt = { ...app.kt }; const k = app.kt; for (const [i, f] of [['c', 'char'], ['m', 'face'], ['u', 'uniform'], ['w', 'primary']]) if (k[i] && !owns(i, k[i])) k[i] = P.loadout[f]; app.screen = 'kit'; }
+    else if (set.startsWith('kt-')) pick(set[3], v);
     else if (set === 'aw') app.aw = v; else if (set.startsWith('att-')) P.loadout.custom[app.aw][set.slice(4)] = v;
     else if (set.startsWith('s-')) { const k = set.slice(2); P.settings[k] = ['height', 'volume'].includes(k) ? +v : ['haptics', 'occDebug', 'aimHold'].includes(k) ? !!v : v; if (app.audio) app.audio.volume = P.settings.volume; fit(); }
     else if (set === 'gloves') P.loadout[set] = v; else if (set === 'watch') P.loadout.watch = !!v;
@@ -143,13 +148,18 @@ ui.addEventListener('click', e => {
 });
 for (const n of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(n, () => app.audio?.unlock(), true); // no iPhone só o fim do toque libera som; // o iOS suspende o som após ligações e troca de aplicativo
 const guard = f => async b => { if (app.busy) return; app.busy = true; try { await f(b); } catch (e) { console.error(e); toast(e.message || 'Algo deu errado. Tente de novo.'); if (app.session && !app.game) exitAR(); } finally { app.busy = false; } };
+/* escolha na loja: mostra sempre; só passa a usar o que já é do jogador. Trocar de personagem traz a roupa dele */
+const pick = (k, id) => {
+  const l = P.loadout, t = app.kt ||= { tab: k }; t[k] = id; if (owns(k, id)) l[{ c: 'char', m: 'face', u: 'uniform', w: 'primary' }[k]] = id;
+  if (k === 'c') { const u = charOf(id).uni; t.u = u; if (owns(k, id)) l.uniform = owns('u', u) ? u : 'orig'; }
+};
 const takeBackup = t => { const f = readBackup(t); if (!f) return toast('Essa cópia não é válida ou está incompleta.'); app.bk = f; app.go('restore'); };
 const ACT = {
   kit() { app.back = app.screen; app.go('kit'); },
   kitok() { P.setup = true; save(); if (app.link) { if (app.lob?.phase !== 'live') { app.sent = structuredClone(P.loadout); app.link.send({ k: 'me', loadout: app.sent }); } } app.go('back'); },
   buy(b) {
     const { k, id } = b.dataset; if (!buy(k, id)) return toast('Pontos insuficientes.');
-    if (k === 'u') P.loadout.uniform = app.ku = id; else { P.loadout.primary = id; app.kg = id; } save(); app.audio?.ui('confirm'); toast(`${k === 'w' ? WEAPONS[id].cat : uniName(id)}: comprado e em uso.`); app.go(app.screen);
+    pick(k, id); save(); app.audio?.ui('confirm'); toast(`${{ w: WEAPONS, u: UNIFORMS, c: CHARS, m: FACES }[k][id]?.cat || { u: UNIFORMS, c: CHARS, m: FACES }[k].find(x => x.id === id).name}: comprado e em uso.`); app.go(app.screen);
   },
   bkp: guard(async () => {
     const u = new URL(location.href); u.search = ''; u.hash = 'perfil=' + backup(); if (navigator.share) try { return await navigator.share({ title: 'Meu usuário do Phantom Arena', text: u.href }); } catch (e) { if (e.name === 'AbortError') return; }
@@ -174,6 +184,11 @@ const ACT = {
 };
 
 /* ---------- sessão / protocolo ---------- */
+/* guarda a roupa de um jogador: quatro leituras em dois segundos, da mesma pessoa no centro da câmera */
+app.regLook = async id => {
+  const v = app.vision, t = v?.center(); if (!t) return toast('Aponte a câmera para a pessoa e tente de novo.'); const n = app.lob?.players.find(p => p.id === id)?.name || 'Jogador'; toast(`Registrando ${n}. Continue apontando.`);
+  for (let i = 0; i < 4; i++) { if (i) await new Promise(r => setTimeout(r, 550)); if (app.vision !== v || !v.tracks.includes(t)) break; app.link?.send({ k: 'look', id, look: [...t.look], first: !i }); } if (app.vision === v) toast(`${n}: registro pronto.`);
+};
 const hello = () => app.link.send({ k: 'hello', token: P.session, name: P.name || 'Operador', level: level(), loadout: app.sent = structuredClone(P.loadout), calib: app.calib || null });
 function setCalib(c) { app.calib = c; app.link?.send({ k: 'me', calib: c || { ok: false } }); }
 // nada que venha da rede é usado sem conferência de tipo
@@ -245,7 +260,7 @@ function stopGame() { if (!app.game) return; app.offSt?.(); app.offSt = null; ap
 function play() {
   stopGame(); ui.hidden = true; $('#overlay').hidden = false; app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
   s.setWorldMap(app.map); s.setOccluderDebug(P.settings.occDebug); $('#hud').hidden = false;
-  const l = app.sent || P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
+  const l = app.sent || P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform === 'orig' ? charOf(l.char).sl : l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
   app.vm.setWeapon(l.secondary, l.custom[l.secondary] || {}, { instant: true }); // prepara a segunda arma na carga, não na primeira troca
   app.fx ||= createFX(s.arenaRoot, s.camera); app.audio.volume = P.settings.volume;
   app.game = new Game({ session: s, camera: s.camera, link: app.link, host: app.host, multi: app.multi, vision: app.cfg.free ? app.vision : null, looks: looks(app.lob), myId: app.id, cfg: { ...app.cfg }, map: app.map, audio: app.audio, vm: app.vm, fx: app.fx, loadout: l, settings: P.settings, onMenu: menu, onFps: tune });
@@ -274,7 +289,8 @@ function tune(fps) {
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Em pausa você não atira nem é atingido, por no máximo 2 minutos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<p class="note">Som: ${!P.settings.volume ? 'mudo nos ajustes' : app.audio.context?.state === 'running' ? 'ligado' : 'bloqueado, toque na tela'}. Tiros ${g.local.shots}, acertos ${g.local.hits}</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Em pausa você não atira nem é atingido, por no máximo 2 minutos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<p class="note">Som: ${!P.settings.volume ? 'mudo nos ajustes' : app.audio.context?.state === 'running' ? 'ligado' : 'bloqueado, toque na tela'}. Tiros ${g.local.shots}, acertos ${g.local.hits}</p><button class="btn pri" id="m1">Continuar</button>${app.vision ? app.lob.players.filter(p => p.conn && p.id !== app.id).map(p => `<button class="btn" data-lk="${p.id}">Registrar ${esc(p.name)} de novo</button>`).join('') : ''}<button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const id = b.dataset.lk; $('#m1').click(); toast('Aponte a câmera para a pessoa.'); setTimeout(() => app.regLook(id), 1800); });
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };
 }
@@ -291,6 +307,16 @@ function result(r) {
 addEventListener('pagehide', () => { app.host?.net?.broadcast({ k: 'closed' }); });
 document.addEventListener('visibilitychange', () => { app.audio?.unlock?.(); if (app.multi && app.host) app.host.away(document.hidden); if (!app.game) return; if (document.hidden) app.game.setPause(true, 'tracking'); else if (app.session.state !== 'lost' && !portrait.matches) app.game.setPause(false, 'tracking'); });
 
+/* zoom acidental: dois polegares na tela viram gesto de pinça no iPhone, e a página ficava ampliada e cortada */
+for (const n of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale && e.scale !== 1) || (app.session && !e.target.closest?.('#sheet .panel'))) if (e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault());
+{ // se mesmo assim o navegador ampliar, a página inteira encolhe na mesma medida e volta a caber na tela
+  const vv = window.visualViewport, B = document.body.style, fix = () => {
+    const z = vv.scale || 1; if (z < 1.02 || (!app.session && document.activeElement?.tagName === 'INPUT')) { if (B.transform) B.transform = B.transformOrigin = ''; if (app.session && (scrollX || scrollY)) scrollTo(0, 0); return; }
+    B.transformOrigin = '0 0'; B.transform = `translate(${vv.pageLeft ?? vv.offsetLeft}px,${vv.pageTop ?? vv.offsetTop}px) scale(${1 / z})`;
+  }; if (vv) { vv.addEventListener('resize', fix); vv.addEventListener('scroll', fix); app.fixZoom = fix; }
+}
 /* ---------- carga ---------- */
 (async () => {
   const prog = app.prog = [0, 0], up = () => { const b = $('#ldb i') || $('#bootb'); if (b) b.style.transform = `scaleX(${.05 + .85 * (prog[0] + prog[1]) / 2})`; };
@@ -299,7 +325,7 @@ document.addEventListener('visibilitychange', () => { app.audio?.unlock?.(); if 
     // o menu aparece já; modelos e texturas chegam em segundo plano e o jogo só espera por eles ao entrar na partida
     app.loadP = (async () => {
       await Promise.all([loadWeaponAssets(v => { prog[0] = v; up(); }), loadSoldierAssets(v => { prog[1] = v; up(); })]);
-      app.audio = createAudio(); app.audio.volume = P.settings.volume; app.vm = await createViewModel(); app.stage = new Stage(renderer, $('#view')); app.loaded = true; app.ready = true;
+      app.audio = createAudio(); app.audio.volume = P.settings.volume; app.vm = await createViewModel(); app.stage = new Stage(renderer, $('#view')); app.stage.onLoad = on => { $('#chl')?.remove(); if (on) { const d = document.createElement('div'); d.id = 'chl'; d.textContent = 'Carregando personagem'; document.body.append(d); } }; app.loaded = true; app.ready = true;
       $('#ldb')?.remove(); if (!app.session && ui.children.length) { const l = P.loadout; if (app.screen === 'home') app.stage.home(l); else if (['armory', 'gear', 'kit'].includes(app.screen)) app.go(app.screen); else app.stage.home(l); }
       if (app.caps.slam && !app.caps.webxr && P.settings.tracking !== 'gyro') loadXR8().then(x => x.loadChunk?.('slam')).catch(() => { }); // motor de rastreamento do iPhone já fica pronto
     })(); app.loadP.catch(e => { console.error(e); app.loadErr = e; });

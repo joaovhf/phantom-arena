@@ -140,7 +140,7 @@ export class Game {
   seen(d) {
     const w = this.w, s = (this.ads ? w.spreadAds : w.spreadHip) || 0, L = []; let who = 0;
     for (let i = 0; i < (w.pellets || 1); i++) { const a = Math.random() * 6.283, r = Math.min(2, Math.sqrt(-2 * Math.log(1 - Math.random() * .9999))) * s * .5, q = V3.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyQuaternion(Q2.fromArray(this.pose.q)).add(d).normalize(), h = this.vision.hit(q); if (h?.id) L.push({ id: h.id, h: h.head, d: Math.round(h.dist * 10) / 10 }); else if (h) who = 1; }
-    if (who && !L.length && this.now - (this.whoT || -9) > 4) { this.whoT = this.now; this.banner('Quem é?', 'Registre as roupas antes da próxima partida'); } return L;
+    if (who && !L.length && this.now - (this.whoT || -9) > 4) { this.whoT = this.now; this.banner('Essa pessoa não joga', 'Sem dano. Se for um jogador, registre de novo na pausa'); } return L;
   }
   buzz(p) { if (this.settings.haptics) try { navigator.vibrate?.(p); } catch { } }
   /* ---- quadro ---- */
@@ -232,11 +232,11 @@ export class Game {
   idSeen(dt, L, md, me) {
     const ps = this.last.players, key = ps.map(p => p.id + p.conn).join(); if (key !== this.pkey || this.looksV !== this.looks) { this.pkey = key; this.looksV = this.looks; this.vision.setPeople(ps.filter(p => p.id !== this.myId && p.conn !== false).map(p => ({ id: p.id, looks: this.looks?.[p.id] }))); }
     for (const t of this.vision.tracks) {
-      if (t.n < 2) continue; const x = ps.find(p => p.id === t.id), q = this.vision.place(t); if (!x) { L.push({ id: t.k, ally: true, name: 'Pessoa', tag: 'NÃO IDENTIFICADA', hp: 1, ...q }); continue; }
+      if (t.n < 2) continue; const x = ps.find(p => p.id === t.id), q = this.vision.place(t); if (!x) { if (t.n > 2) L.push({ id: t.k, civ: true, name: 'NÃO JOGA', tag: 'SEM DANO', hp: 1, ...q }); continue; }
       const ally = md === 'team' ? x.team === me?.team : md === 'infection' ? !!x.infected === !!me?.infected : false;
       L.push({ id: x.id, ally, name: x.name, tag: !x.alive ? 'ABATIDO' : x.paused && x.why === 'menu' ? 'EM PAUSA' : x.shield > 0 ? 'PROTEGIDO' : md === 'team' ? 'EQUIPE ' + x.team : ally ? 'ALIADO' : x.infected ? 'INFECTADO' : 'HOSTIL', off: !x.alive || x.paused && x.why === 'menu', hp: Math.max(0, x.hp) / x.maxHp, ...q });
     }
-    const h = this.vision.hit(this.aim(T1)), x = h && ps.find(p => p.id === h.id), on = !!x?.alive && !(x.paused && x.why === 'menu') && L.some(l => l.id === x.id && !l.ally); if (on !== this.onT) { this.onT = on; $('#cross').classList.toggle('on', on); }
+    const h = this.vision.hit(this.aim(T1)), x = h && ps.find(p => p.id === h.id), on = !!x?.alive && !(x.paused && x.why === 'menu') && L.some(l => l.id === x.id && !l.ally), civ = !!h && !x; if (civ !== this.civT) { this.civT = civ; $('#cross').classList.toggle('civ', civ); } if (on !== this.onT) { this.onT = on; $('#cross').classList.toggle('on', on); }
     this.marks.update(dt, this.pose.p, L);
   }
   /* ---- HUD ---- */

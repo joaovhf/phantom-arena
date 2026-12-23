@@ -1,7 +1,7 @@
 // PHANTOM ARENA — realistic soldiers: procedural full-body pose (mocap locomotion features + foot locking + IK) and ragdoll deaths.
 // Rotations are "delta from bind" in the character frame (feet at origin, faces -Z), so every joint's bind rotation is identity.
 import * as THREE from 'three';
-import { A, loadKit, CLASS, UNIFORMS, uniformKey, material, bandMaterial, classGear, armband, weaponMesh } from './soldier-kit.js';
+import { A, loadKit, CLASS, UNIFORMS, uniformKey, material, glassMaterial, loadChar, hasModel, bandMaterial, classGear, armband, weaponMesh } from './soldier-kit.js';
 import { Ragdoll } from './soldier-ragdoll.js';
 export const loadSoldierAssets = p => loadKit(p);
 
@@ -40,25 +40,25 @@ function sample(c, ph, o) {
 function mixF(a, b, t, o) { o.hip.lerpVectors(a.hip, b.hip, t); for (const f of [0, 1]) o.foot[f].lerpVectors(a.foot[f], b.foot[f], t); for (const q of [0, 1, 2, 3, 4, 5, 8, 9, 10, 11]) o.q[q].slerpQuaternions(a.q[q], b.q[q], t); }
 
 let serial = 0;
-export function createSoldier({ cls = 'assault', weapon = 'assault', team = null, uniform = null, seed = null, solids = null, custom = {} } = {}) {
+export function createSoldier({ cls = 'assault', weapon = 'assault', team = null, uniform = null, seed = null, solids = null, custom = {}, model: pick = null, face = 'none' } = {}) {
   if (!A.ready) throw new Error('loadSoldierAssets() first');
   if (!CLASS[cls]) cls = 'assault';
   const C = CLASS[cls]; let sd = (seed ?? ++serial * 7919) >>> 0; const rnd = () => ((sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296); rnd(); rnd();
-  const model = cls === 'assault' && seed != null && rnd() < .5 ? 'c' : C.model, R = rig(model), I = A.I, B = R.B, NJ = A.J.length;
+  const model = pick && A.models[pick] ? pick : cls === 'assault' && seed != null && rnd() < .5 ? 'c' : C.model, R = rig(model), I = A.I, B = R.B, NJ = A.J.length;
   const uni = uniformKey(uniform) || C.uni, scale = C.scale * (1 + (rnd() - .5) * .035), sxz = scale * C.bulk;
   const object = new THREE.Group(), inner = new THREE.Group(); object.name = 'soldier-' + cls; object.add(inner); inner.scale.set(sxz, scale, sxz);
   const bones = A.J.map((n, i) => { const b = new THREE.Bone(); b.name = n; b.position.copy(R.off[i]); return b; });
   bones.forEach((b, i) => (A.P[i] < 0 ? inner : bones[A.P[i]]).add(b));
   const skel = new THREE.Skeleton(bones, B.map(b => new THREE.Matrix4().makeTranslation(-b.x, -b.y, -b.z)));
   const mk = (g, m, sh) => { const s = new THREE.SkinnedMesh(g, m); s.bind(skel, new THREE.Matrix4()); s.castShadow = sh; s.receiveShadow = true; s.boundingSphere = new THREE.Sphere(V(0, .9, 0), 2.3); inner.add(s); return s; };
-  const G = A.models[model].geo, body = mk(G[0], material('body', model, uni), true), kit = mk(G[1], material('kit', model, uni, { mask: !!C.mask }), true);
-  const gg = classGear(cls), gear = gg && mk(gg, material('body', model, uni, { extra: true }), true), band = mk(armband(model), bandMaterial(team), false);
+  const G = A.models[model].geo, body = mk(G[0], material('body', model, uni), true), kit = mk(G[1], material('kit', model, uni, { mask: !!C.mask && !pick, face }), true); if (A.models[model].glass) mk(A.models[model].glass, glassMaterial(), false).receiveShadow = false;
+  const gg = A.models[model].x ? null : classGear(cls), gear = gg && mk(gg, material('body', model, uni, { extra: true }), true), band = mk(armband(model), bandMaterial(team), false);
   let gun = null, gunId = null, gd = null, lod = 0; const mags = [];
   function setGun(id) { if (id === gunId || !id) return; if (gun) inner.remove(gun); gun = weaponMesh(id, custom, 1); gun.traverse(o => { if (o.isMesh) o.castShadow = true; }); gunId = id; gd = gun.userData; inner.add(gun); }
   setGun(weapon);
 
   const X = B.map(b => b.clone()), W = B.map(Q), T = new Float64Array(0);
-  const st = { vx: 0, vz: 0, sp: 0, aim: 0, ayaw: 0, apit: 0, cr: 0, lean: 0, run: 0, low: 0, ph: rnd(), idle: rnd(), hipYaw: 0, res: 0, back: false, mv: 0, py: null, forceAim: 0, look: rnd() * 9, init: false, acc: 0, t: rnd() * 10, ang: 0 };
+  if (pick) band.visible = false; const st = { vx: 0, vz: 0, sp: 0, aim: 0, ayaw: 0, apit: 0, cr: 0, lean: 0, run: 0, low: 0, ph: rnd(), idle: rnd(), hipYaw: 0, res: 0, back: false, mv: 0, py: null, forceAim: 0, look: rnd() * 9, init: false, acc: 0, t: rnd() * 10, ang: 0 };
   const rec = { z: 0, vz: 0, p: 0, vp: 0, r: 0, vr: 0 }, hit = { x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 0, hvx: 0, hvz: 0, tw: 0, vtw: 0 };
   const feet = [0, 1].map(() => ({ pos: V(), yaw: 0, lock: false, off: V(), yoff: 0, stepT: 1, from: V(), fromYaw: 0, h: 0, q: Q(), ank: V(), planted: true }));
   const fi = F(), fw = F(), fr = F(), fg = F(), ff = F(); let rag = null, gunBody = null, lastDir = V(0, 0, 1);
@@ -251,3 +251,4 @@ export function createRemotePlayer({ team = null } = {}) {
   const ring = new THREE.Mesh(new THREE.RingGeometry(.285, .3, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .55, depthWrite: false, toneMapped: false })); ring.position.y = .012; object.add(ring); let init = false;
   return { object, update(dt, s) { const show = !!s && s.alive !== false && s.conn !== false && !!s.p; object.visible = show; if (!show) { init = false; return; } const k = init ? 1 - Math.exp(-dt * 16) : 1; init = true; object.position.x += (s.p[0] - object.position.x) * k; object.position.z += (s.p[2] - object.position.z) * k; object.position.y = 0; }, dispose() { object.removeFromParent(); ring.geometry.dispose(); ring.material.dispose(); } };
 }
+export { loadChar, hasModel };

@@ -11,6 +11,7 @@ import { SAMPLE_MAPS } from '../sim/maps.js';
 import { profile as P, save } from '../profile.js';
 const $ = s => document.querySelector(s), m2 = v => v.toFixed(2).replace('.', ',') + ' m';
 const MARK_MM = 150;
+const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 export class ARFlow {
   constructor(app, kind) { this.app = app; this.kind = kind || 'auto'; this.sheet = $('#sheet'); }
   async open() {
@@ -60,8 +61,8 @@ export class ARFlow {
   freeLobby(L) {
     const a = this.app, v = this.vis, on = L.players.filter(p => p.conn), oth = on.filter(p => p.id !== a.id), many = on.length > 2;
     v.setPeople(oth.map(p => ({ id: p.id, looks: p.looks })));
-    this.room2(L, { live: true, extra: many ? '<p>Aponte para cada pessoa e toque em Registrar. O jogo guarda as cores da roupa para saber em quem você acertou. Basta uma pessoa fazer isso com cada um.</p>' : '', reg: many });
-    this.tick = () => { const e = $('#live'); if (!e) return; const t = v.center(), n = t && (oth.find(p => p.id === t.id)?.name || (many ? 'pessoa ainda não registrada' : 'pessoa')); const x = t ? `Vendo: ${n}, a ${t.dist.toFixed(1).replace('.', ',')} m` : v.tracks.length ? 'Pessoa fora do centro' : 'Aponte a câmera para o outro jogador'; if (e.textContent !== x) e.textContent = x; };
+    this.room2(L, { live: true, reg: true, extra: `<p>Aponte a câmera para ${many ? 'cada jogador' : esc(oth[0]?.name || 'o outro jogador')} e toque em Registrar. O jogo guarda só as cores da roupa. Quem não for registrado aparece como NÃO JOGA e não toma dano.${many ? ' Basta uma pessoa registrar cada um.' : ' Cada um registra o outro.'}</p>` });
+    this.tick = () => { const e = $('#live'); if (!e) return; const t = v.center(), n = t && (oth.find(p => p.id === t.id)?.name || (oth.some(p => !p.looks?.length) ? 'pessoa ainda não registrada' : 'pessoa que não joga')); const x = t ? `Vendo: ${n}, a ${t.dist.toFixed(1).replace('.', ',')} m` : v.tracks.length ? 'Pessoa fora do centro' : 'Aponte a câmera para o outro jogador'; if (e.textContent !== x) e.textContent = x; };
   }
   /* ---- alinhamento ---- */
   async calibrate() {
@@ -186,14 +187,14 @@ export class ARFlow {
   room2(L, { live, extra = '', reg, redo }) {
     const a = this.app, h = !!a.host, on = L.players.filter(p => p.conn), me = on.find(p => p.id === a.id), no = h ? a.host.blocked() : null, own = on.find(p => p.host), st = p => p.ready ? ['ok', p.host ? 'dono da sala' : 'pronto'] : ['no', p.calib?.ok ? 'câmera aberta, falta o OK' : p.host ? 'dono da sala, abrindo a câmera' : 'falta abrir a câmera'];
     const title = h ? no ? 'Sua sala' : 'Todos prontos' : me?.ready ? 'Você está pronto' : 'Tudo certo para jogar?', y = this.sheet.querySelector('.panel')?.scrollTop || 0;
-    this.show(`<h3>${title}</h3>${live ? '<p id="live"></p>' : ''}<div class="rows">${on.map(p => `<div class="row"><b></b><small class="${st(p)[0]}">${st(p)[1]}</small>${reg && p !== me ? `<button class="btn c" data-lk="${p.id}">${p.looks?.length ? 'Registrado' : 'Registrar'}</button>` : ''}</div>`).join('')}</div>
-      ${h ? `<button class="btn pri c" id="go" ${no ? 'disabled' : ''}>Iniciar partida</button><p id="why"></p><p>Código da sala: <b>${a.code}</b></p>` : `<button class="btn c ${me?.ready ? '' : 'pri'}" id="rdy" ${me?.calib?.ok ? '' : 'disabled'}>${me?.ready ? 'Não estou pronto' : 'Estou pronto'}</button><p id="why"></p>`}${extra}
+    this.show(`<h3>${title}</h3>${live ? '<p id="live"></p>' : ''}<div class="rows">${on.map(p => `<div class="row"><b></b><small class="${st(p)[0]}">${st(p)[1]}</small>${reg && p !== me ? `<button class="btn c ${p.looks?.length ? '' : 'pri'}" data-lk="${p.id}">${p.looks?.length ? 'Registrar de novo' : 'Registrar'}</button>` : ''}</div>`).join('')}</div>
+      ${h ? `<button class="btn pri c" id="go" ${no ? 'disabled' : ''}>Iniciar partida</button><p id="why"></p>${no && live && !a.host.blocked(true) ? '<button class="btn c" id="skp">Iniciar sem registrar</button>' : ''}<p>Código da sala: <b>${a.code}</b></p>` : `<button class="btn c ${me?.ready ? '' : 'pri'}" id="rdy" ${me?.calib?.ok ? '' : 'disabled'}>${me?.ready ? 'Não estou pronto' : 'Estou pronto'}</button><p id="why"></p>`}${extra}
       ${redo ? '<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>' : '<button class="btn c" id="lb">Fechar a câmera</button>'}`);
     this.sheet.querySelector('.panel').scrollTop = y; this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name + (on[i] === me ? ' (você)' : ''));
     $('#why').textContent = h ? no || 'Só você pode iniciar.' : !me?.calib?.ok ? 'O dono da sala refez o alinhamento. Toque em Refazer.' : me.ready ? `Esperando ${own?.name || 'o dono da sala'} iniciar.` : 'Toque em Estou pronto. Só o dono da sala inicia a partida.';
-    if ($('#go')) $('#go').onclick = () => { const b = a.host.tryStart(); if (b) a.toast(b); }; if ($('#rdy')) $('#rdy').onclick = () => a.link.send({ k: 'me', ready: !me?.ready });
+    if ($('#skp')) $('#skp').onclick = () => { const b = a.host.tryStart(true); if (b) a.toast(b); }; if ($('#go')) $('#go').onclick = () => { const b = a.host.tryStart(); if (b) a.toast(b); }; if ($('#rdy')) $('#rdy').onclick = () => a.link.send({ k: 'me', ready: !me?.ready });
     $('#lb').onclick = () => { this.wait = false; a.exitAR(); }; if ($('#rc')) $('#rc').onclick = () => { this.wait = false; a.recal(); };
-    const v = this.vis; this.sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const t = v.center(); if (!t) return a.toast('Aponte a câmera para a pessoa e tente de novo.'); a.link.send({ k: 'look', id: b.dataset.lk, look: t.look }); a.toast('Roupa registrada.'); });
+    const v = this.vis; this.sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { a.regLook(b.dataset.lk); });
   }
   setMap() { }
   end() { this.wait = false; this.tick = null; this.reticle(false); const r = this.res; this.res = null; r?.(null); }
