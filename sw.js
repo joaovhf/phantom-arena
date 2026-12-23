@@ -1,5 +1,5 @@
 // Guarda modelos, sons e bibliotecas no aparelho. O código do jogo vem sempre da rede.
-const C = 'pa-assets-3';
+const C = 'pa-assets-4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== C).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

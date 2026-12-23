@@ -94,7 +94,7 @@ export class HostNet {
     const c = { id, via, last: performance.now(), sendRaw, closeRaw };
     c.recv = unpacker(m => {
       c.last = performance.now();
-      if (m.k === 'ping') return this.send(id, { k: 'pong', ts: m.ts }, false);
+      if (m.k === 'ping') { const o = { k: 'pong', ts: m.ts }; if (m.u && c.u) { c.uT = c.last; if (c.u.open) c.u.send({ ...o, u: 1 }); } else this.send(id, o); return; }
       this.onMessage(id, m);
     });
     this.conns.set(id, c); this.onJoin(id, via); return c;
@@ -114,7 +114,7 @@ export class HostNet {
           const c = this._add(id, 'WebRTC', null, null); if (!c) return dc.close();
           if (dc.label === 'u') c.u = dc; else c.r = dc;
           c.sendRaw = (m, rel) => {
-            const d = !rel && c.u?.open ? c.u : c.r;
+            const d = !rel && c.u?.open && performance.now() - (c.uT || -1e9) < 2600 ? c.u : c.r; // o canal rápido só vale enquanto prova que entrega
             if (d?.open && (rel || (d.dataChannel?.bufferedAmount || 0) < 65536)) d.send(m);
           };
           c.closeRaw = () => { c.r?.close(); c.u?.close(); };
@@ -175,14 +175,14 @@ export class ClientNet {
     }
     throw new Error(err?.type === 'peer-unavailable' || err?.message === 'sala' ? 'Sala não encontrada. Confira o código.' : 'Não foi possível conectar ao anfitrião. Use a mesma rede Wi‑Fi nos aparelhos.');
   }
-  _recv() { return unpacker(m => { this.last = performance.now(); if (m.k === 'pong') { this.rtt = performance.now() - m.ts; return; } this.onMessage(m); }); }
+  _recv() { return unpacker(m => { this.last = performance.now(); if (m.k === 'pong') { if (m.u) this.uT = this.last; else this.rtt = performance.now() - m.ts; return; } this.onMessage(m); }); }
   _alive() {
     this.last = performance.now(); this.up = true; this.onState('on');
     clearInterval(this._hb);
     this._hb = setInterval(() => {
       if (performance.now() - this.last > 6000) return this._lost();
-      this.send({ k: 'ping', ts: performance.now() }, false);
-    }, 1000);
+      this.send({ k: 'ping', ts: performance.now() }); this._pingU?.();
+    }, 1000); this._pingU?.();
   }
   async _lost() {
     if (!this.up || this.closed) return;
@@ -193,7 +193,7 @@ export class ClientNet {
     }
     if (!this.closed) { this.closed = true; this.onState('dead'); }
   }
-  _tear() { this._raw = null; try { this.peer?.destroy(); } catch { } try { this.mq?.end(true); } catch { } try { this.bc?.close(); } catch { } this.peer = this.mq = this.bc = null; }
+  _tear() { this._raw = this._pingU = null; try { this.peer?.destroy(); } catch { } try { this.mq?.end(true); } catch { } try { this.bc?.close(); } catch { } this.peer = this.mq = this.bc = null; }
   async _rtc() {
     await loadScript('vendor/peerjs.min.js');
     const recv = this._recv();
@@ -206,7 +206,8 @@ export class ClientNet {
         const u = p.connect(PREFIX + this.code, { reliable: false, serialization: 'json', label: 'u' });
         r.on('open', () => {
           clearTimeout(to); this.via = 'WebRTC';
-          this._raw = (m, rel) => { const d = !rel && u.open ? u : r; if (d.open && (rel || (d.dataChannel?.bufferedAmount || 0) < 65536)) d.send(m); };
+          this._pingU = () => { if (u.open) u.send({ k: 'ping', u: 1, ts: performance.now() }); }; this.uT = -1e9;
+          this._raw = (m, rel) => { const d = !rel && u.open && performance.now() - this.uT < 2600 ? u : r; if (d.open && (rel || (d.dataChannel?.bufferedAmount || 0) < 65536)) d.send(m); };
           ok();
         });
         r.on('data', recv); u.on('data', recv);

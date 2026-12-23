@@ -10,9 +10,9 @@ import { createAudio } from './art/audio.js';
 import { Stage } from './ui/stage.js';
 import { ARFlow } from './ui/arflow.js';
 import { Game, MODES } from './game.js';
-import { HostServer } from './host.js';
+import { HostServer, isFree } from './host.js';
 import { HostNet, ClientNet, cleanCode } from './net/net.js';
-import { probe, loadXR8 } from './ar/session.js';
+import { probe, loadXR8, askMotion } from './ar/session.js';
 
 const $ = s => document.querySelector(s), ui = $('#ui'), sheet = $('#sheet');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -56,12 +56,12 @@ const S = {
     return `<div class="page">${head('Sala', 'leave')}<div class="two"><div><div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
     <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div><p class="note">Todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi.</p></div><div>
     <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
-    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? 'alinhado' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
+    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? app.cfg.free ? 'pronto' : 'alinhado' : app.cfg.free ? 'falta abrir a câmera' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
-    ${host ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'reconhecido pela câmera ao abrir'}</small></div></div>` : ''}
-    <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${ok ? 'Refazer alinhamento' : host ? 'Abrir a câmera' : 'Alinhar com o anfitrião'}</button>
-    ${host ? `<button class="btn pri" data-act="start" ${ready ? '' : 'disabled'}>Iniciar partida</button>` : ''}</div>
-    <p class="note">${host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião abrir a câmera.' : ok ? 'Aguardando o anfitrião iniciar.' : L.ref.method === 'auto' ? 'Fique ao lado do anfitrião: os dois celulares vão se alinhar encostados.' : 'Use os mesmos pontos do anfitrião.'}</p></div></div></div>`;
+    ${host && !app.cfg.free ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'reconhecido pela câmera ao abrir'}</small></div></div>` : ''}
+    <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${app.cfg.free ? 'Abrir a câmera' : ok ? 'Refazer alinhamento' : host ? 'Abrir a câmera' : 'Alinhar com o anfitrião'}</button>
+    ${host && !app.cfg.free ? `<button class="btn pri" data-act="start" ${ready ? '' : 'disabled'}>Iniciar partida</button>` : ''}</div>
+    <p class="note">${app.cfg.free ? 'Cada um abre a câmera no próprio celular. Apontou para a pessoa e atirou, o jogo reconhece o acerto. Não precisa alinhar nada.' : host ? (ready ? 'Todos alinhados.' : 'A partida começa quando todos estiverem alinhados.') : !L?.ref ? 'Aguarde o anfitrião abrir a câmera.' : ok ? 'Aguardando o anfitrião iniciar.' : L.ref.method === 'auto' ? 'Fique ao lado do anfitrião: os dois celulares vão se alinhar encostados.' : 'Use os mesmos pontos do anfitrião.'}</p></div></div></div>`;
   },
   armory() {
     const w = app.aw ||= P.loadout.primary, W = WEAPONS[w], c = P.loadout.custom[w] ||= {}, r = resolveWeapon(w, c), on = unlocked(W);
@@ -88,7 +88,7 @@ const S = {
     return `<div class="page">${head('Ajustes')}<p class="lab">Rastreamento</p>${seg('s-tracking', [['auto', 'Automático'], ['webxr', 'WebXR', !c.webxr], ['slam', 'Visual (SLAM)', !c.slam], ['gyro', 'Giroscópio', !c.gyro]], s.tracking)}<p class="note">Automático escolhe o melhor modo do aparelho. O giroscópio só acompanha rotação: jogue parado no lugar.</p>
     <p class="lab">Altura do celular ao jogar</p>${seg('s-height', [[1.2, '1,20 m'], [1.35, '1,35 m'], [1.45, '1,45 m'], [1.6, '1,60 m']], s.height)}<p class="lab">Qualidade gráfica</p>${seg('s-quality', [['auto', 'Automática'], ['low', 'Baixa'], ['mid', 'Média'], ['high', 'Alta']], s.quality)}
     <p class="lab">Volume</p>${seg('s-volume', [[0, 'Mudo'], [.4, 'Baixo'], [.8, 'Médio'], [1, 'Alto']], s.volume)}<p class="lab">Botão de mira</p>${seg('s-aimHold', [['', 'Tocar para alternar'], ['1', 'Segurar para mirar']], s.aimHold ? '1' : '')}<p class="lab">Vibração</p>${seg('s-haptics', [['1', 'Ligada'], ['', 'Desligada']], s.haptics ? '1' : '')}<p class="lab">Contorno dos obstáculos na partida</p>${seg('s-occDebug', [['1', 'Mostrar'], ['', 'Ocultar']], s.occDebug ? '1' : '')}
-    <p class="lab">Privacidade</p><p class="note">A imagem da câmera é processada só neste aparelho. Nada é gravado nem enviado. Entre os aparelhos circulam apenas posição, disparos, vida, pontuação e o mapa simplificado do ambiente. O progresso fica salvo neste navegador.</p>
+    <p class="lab">Privacidade</p><p class="note">A imagem da câmera é processada só neste aparelho. Nada é gravado nem enviado. Entre os aparelhos circulam apenas posição, disparos, vida, pontuação, o mapa simplificado do ambiente e, com três ou mais jogadores, as cores da roupa em números, para saber quem é quem. O progresso fica salvo neste navegador.</p>
     <p class="lab">Créditos</p><p class="note"><a href="assets/CREDITS.md" target="_blank" style="color:inherit">Modelos, sons e bibliotecas</a>. Rastreamento visual: XR Engine © 2026 Niantic Spatial, Inc., <a href="vendor/xr8/LICENSE" target="_blank" style="color:inherit">licença e isenção de garantias</a>.</p></div>`;
   },
 };
@@ -99,7 +99,7 @@ const capNote = () => { const c = app.caps; return `<p class="note ${c.camera ? 
 
 app.go = (s) => {
   if (s === 'leave') { leave(); s = 'home'; }
-  const same = app.screen === s, y = ui.scrollTop; app.screen = s; if (s === 'create' && !MODES[app.cfg.mode].multi) app.cfg.mode = 'team'; if (s === 'solo' && !MODES[app.cfg.mode].solo) app.cfg.mode = 'survival';
+  const same = app.screen === s, y = ui.scrollTop; app.screen = s; if (s === 'create' && !MODES[app.cfg.mode].multi) app.cfg.mode = 'ffa'; if (s === 'solo' && !MODES[app.cfg.mode].solo) app.cfg.mode = 'survival';
   ui.innerHTML = S[s](); ui.scrollTop = same ? y : 0; ui.hidden = false;
   const l = P.loadout; if (app.stage) if (s === 'armory') app.stage.weapon(app.aw, l.custom[app.aw]); else if (s === 'gear') app.stage.hands(app.vm, l.primary, l.custom[l.primary], l); else app.stage.home(l);
   if (s === 'lobby') qr();
@@ -111,7 +111,7 @@ async function qr() { try { if (!window.qrcode) await new Promise((ok, no) => { 
 ui.addEventListener('input', e => { if (e.target.id === 'name') { P.name = e.target.value.replace(/[<>&"]/g, '').slice(0, 16); save(); } if (e.target.id === 'code') { e.target.value = app.code = cleanCode(e.target.value); } });
 ui.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; app.audio?.unlock(); app.audio?.ui('click');
-  const { go, act, set, v } = b.dataset; if (go) return app.go(go); if (act) return ACT[act](b);
+  const { go, act, set, v } = b.dataset; if (go) return app.go(go); if (act) { if (act === 'calib' || act === 'solo-ar') askMotion().catch(() => { }); return ACT[act](b); } // o iPhone só pergunta sobre os sensores dentro do toque
   if (set) {
     if (set === 'team') return app.link?.send({ k: 'me', team: v });
     if (set === 'aw') app.aw = v; else if (set.startsWith('att-')) P.loadout.custom[app.aw][set.slice(4)] = v;
@@ -127,7 +127,7 @@ const ACT = {
   equip() { P.loadout[app.aw === 'pistol' ? 'secondary' : 'primary'] = app.aw; save(); app.go('armory'); },
   'solo-ar': guard(() => solo(P.settings.tracking)), 'solo-sim': guard(() => solo('sim')),
   host: guard(async () => {
-    toast('Abrindo sala'); const net = new HostNet(); app.code = await net.open(); app.multi = true;
+    app.cfg.free = isFree(app.cfg) && P.settings.tracking !== 'sim'; toast('Abrindo sala'); const net = new HostNet(); app.code = await net.open(); app.multi = true;
     app.host = new HostServer({ net, cfg: app.cfg }); attach(app.host.local()); app.go('lobby');
   }),
   join: guard(async () => {
@@ -137,15 +137,15 @@ const ACT = {
     await c.connect(); attach(c); app.go('lobby');
   }),
   async share() { const u = inviteUrl(), t = `Entre na minha partida do Phantom Arena. Código: ${app.code}`; try { if (navigator.share) await navigator.share({ title: 'Phantom Arena', text: t, url: u }); else { await navigator.clipboard.writeText(u); toast('Link copiado'); } } catch { } },
-  calib: guard(async () => { if (!app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião abrir a câmera.'); await enterAR(P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
-  start() { app.host.setCfg(app.cfg); app.host.start(); },
+  calib: guard(async () => { const free = app.cfg.free; if (!free && !app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião abrir a câmera.'); await enterAR(free ? 'gyro' : P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
+  start() { app.cfg.free = isFree(app.cfg) && P.settings.tracking !== 'sim'; app.host.setCfg(app.cfg); app.host.start(); },
 };
 
 /* ---------- sessão / protocolo ---------- */
 const hello = () => app.link.send({ k: 'hello', token: P.session, name: P.name || 'Operador', level: level(), loadout: P.loadout, calib: app.calib || null });
 function setCalib(c) { app.calib = c; app.link?.send({ k: 'me', calib: c || { ok: false } }); }
 // nada que venha da rede é usado sem conferência de tipo
-function okCfg(c) { const o = {}, n = (k, a, b) => { if (Number.isFinite(c?.[k])) o[k] = Math.max(a, Math.min(b, c[k])); }; if (typeof c?.mode === 'string' && Object.hasOwn(MODES, c.mode)) o.mode = c.mode; n('difficulty', 0, 4); n('timeLimit', 30, 3600); n('bots', 0, 8); return o; }
+function okCfg(c) { const o = {}, n = (k, a, b) => { if (Number.isFinite(c?.[k])) o[k] = Math.max(a, Math.min(b, c[k])); }; if (typeof c?.mode === 'string' && Object.hasOwn(MODES, c.mode)) o.mode = c.mode; n('difficulty', 0, 4); n('timeLimit', 30, 3600); n('bots', 0, 8); if (typeof c?.free === 'boolean') o.free = c.free; return o; }
 function attach(link) { app.link = link; link.onMessage = onMsg; hello(); }
 function onMsg(m) {
   switch (m.k) {
@@ -155,7 +155,7 @@ function onMsg(m) {
       } break;
     case 'hp': if ([...(m.p || []), ...(m.q || [])].filter(Number.isFinite).length === 7) app.hp = { p: m.p, q: m.q, at: performance.now() }; break;
     case 'away': if (app.game) app.game.away = !!m.on; break;
-    case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); redraw('lobby'); app.flow?.onLobby(m); break;
+    case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); if (app.game) app.game.looks = looks(m); redraw('lobby'); app.flow?.onLobby(m); break;
     case 'map': app.map = m.map; if (app.game) app.game.setMap(m.map); break;
     case 'start': app.map = m.map; Object.assign(app.cfg, okCfg(m.cfg)); if (app.session && app.calib) play(); else toast('A partida começou. Alinhe o aparelho para entrar.'); break;
     case 'full': toast('A sala está cheia (8 jogadores).'); endAll(); break;
@@ -188,9 +188,10 @@ async function enterAR(kind) {
 }
 async function flow() {
   const F = app.flow, ref = app.ref?.ref || 0; if (!F) return; setCalib(null);
+  if (app.cfg.free) { let c; try { c = await F.free(); } catch (e) { exitAR(); throw e; } if (app.flow !== F || app.game) return; if (!c) return exitAR(); setCalib(c); return app.lob?.phase === 'live' || app.host?.phase === 'live' ? play() : F.waiting(); }
   const cal = await F.calibrate(); if (app.flow !== F || app.game) return; if (!cal) return exitAR();
   setCalib({ ...cal, ref });
-  if (app.host) { let bt = 0; app.session.addTicker(() => { const n = performance.now(); if (n - bt > 60 && app.host && app.multi) { bt = n; app.host.beacon(app.session.playerPose()); } }); const map = cal.method === 'auto' ? await F.scan() : await F.map(app.host.map); if (app.flow !== F || !app.host) return; if (map) app.host.setMap(map); }
+  if (app.host) { let bt = 0; app.session.addTicker(() => { const n = performance.now(); if (n - bt > (app.host?.net?.relayInUse ? 125 : 60) && app.host && app.multi) { bt = n; app.host.beacon(app.session.playerPose()); } }); const map = cal.method === 'auto' ? await F.scan() : await F.map(app.host.map); if (app.flow !== F || !app.host) return; if (map) app.host.setMap(map); }
   if (app.multi) app.host?.phase === 'live' || app.lob?.phase === 'live' ? play() : app.flow.waiting(); 
 }
 async function solo(kind) {
@@ -207,6 +208,7 @@ function exitAR() {
 app.exitAR = exitAR; app.recal = guard(flow);
 function leave() { app.link?.send({ k: 'bye' }); app.host?.close(); const l = app.link; setTimeout(() => l?.close?.(), 200); app.link = app.host = app.lob = app.map = null; app.multi = false; }
 function endAll() { const s = app.session; app.link?.close?.(); app.host?.close(); app.link = app.host = app.lob = app.map = null; app.multi = false; if (s) exitAR(); app.go('home'); }
+const looks = L => Object.fromEntries((L?.players || []).filter(p => p.looks?.length).map(p => [p.id, p.looks]));
 function stopGame() { if (!app.game) return; app.offSt?.(); app.offSt = null; app.game.dispose(); app.fx?.dispose?.(); app.session?.detachViewModel(app.vm.object); app.fx = null; app.game = null; $('#hud').hidden = true; app.stage?.clear(); }
 function play() {
   stopGame(); app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
@@ -214,7 +216,7 @@ function play() {
   const l = P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
   app.vm.setWeapon(l.secondary, l.custom[l.secondary] || {}, { instant: true }); // prepara a segunda arma na carga, não na primeira troca
   app.fx ||= createFX(s.arenaRoot, s.camera); app.audio.volume = P.settings.volume;
-  app.game = new Game({ session: s, camera: s.camera, link: app.link, host: app.host, multi: app.multi, myId: app.id, cfg: { ...app.cfg }, map: app.map, audio: app.audio, vm: app.vm, fx: app.fx, loadout: l, settings: P.settings, onMenu: menu, onFps: tune });
+  app.game = new Game({ session: s, camera: s.camera, link: app.link, host: app.host, multi: app.multi, vision: app.cfg.free ? app.vision : null, looks: looks(app.lob), myId: app.id, cfg: { ...app.cfg }, map: app.map, audio: app.audio, vm: app.vm, fx: app.fx, loadout: l, settings: P.settings, onMenu: menu, onFps: tune });
   if (portrait.matches) app.game.setPause(true, 'tracking'); app.t0 = Date.now(); app.offSt = s.onState(st => { const off = st === 'lost' || portrait.matches; if (app.game && app.game.lost !== off) app.game.setPause(off, 'tracking'); });
   if (!app.wl || app.wl.released) try { navigator.wakeLock?.request('screen').then(w => app.wl = w).catch(() => { }); } catch { }
 }
@@ -240,7 +242,7 @@ function tune(fps) {
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };
 }

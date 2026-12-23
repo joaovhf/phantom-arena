@@ -9,7 +9,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerpA = (a, b, t) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
-const T1 = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), E1 = new THREE.Euler(0, 0, 0, 'YXZ');
+const V3 = new THREE.Vector3(), T1 = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), E1 = new THREE.Euler(0, 0, 0, 'YXZ');
 export const CLS = { scout: 'Batedor', assault: 'Assalto', defender: 'Defensor', marksman: 'Atirador', hunter: 'Caçador', heavy: 'Pesado', commander: 'Comandante', boss: 'Chefe' };
 
 export class Game {
@@ -78,6 +78,10 @@ export class Game {
     const mine = e.by === this.myId, vol = this.audio;
     switch (e.e) {
       case 'shot': {
+        if (e.seen) { // jogador contra jogador pela câmera
+          const at = id => { const t = this.vision?.tracks.find(t => t.id === id); return t && this.vision.place(t); };
+          if (!mine) { const f = at(e.by); vol.shot(e.weapon, f ? { pos: f.chest } : {}); if (f) this.fx.muzzleFlash(v3(f.chest), e.weapon); } else { const f = e.target && at(e.target); if (f) { this.vm.getMuzzleWorld(T1); this.fx.tracer(this.root.worldToLocal(T1.clone()), v3(f.chest)); this.fx.bodyHit(v3(f.chest)); } } break;
+        }
         const a = v3(e.o), b = v3(e.end);
         if (!mine) {
           const bot = this.botAt(e.by); if (bot) { bot.fire?.(); bot.muzzleWorld?.(a); this.root.worldToLocal(a); this.fx.muzzleFlash(a, e.weapon); }
@@ -125,11 +129,17 @@ export class Game {
     if (this.ammo <= 0) { this.audio.empty(); this.trigger = false; return this.reload(); }
     this.lastShot = this.now; this.ammo--; this.local.shots++;
     const d = this.aim(T1);
-    this.send({ t: 'fire', seq: this.seq++, o: this.pose.p, d: d.toArray(), ads: this.ads, ts: this.rt });
+    this.send({ t: 'fire', seq: this.seq++, o: this.pose.p, d: d.toArray(), ads: this.ads, ts: this.rt, hits: this.vision ? this.seen(d) : undefined });
     const k = this.ads ? .65 : 1, r = w.recoil || { pitch: .01, yaw: .004 };
     this.rec.p = Math.min(.09, this.rec.p + r.pitch * k); this.rec.y = clamp(this.rec.y + (Math.random() - .5) * 2 * r.yaw * k, -.05, .05);
     this.vm.fire(r); this.audio.shot(this.wid, { self: true }); this.vm.getMuzzleWorld(T1); this.fx.muzzleFlash(this.root.worldToLocal(T1.clone()), this.wid, { self: true });
     this.kick = 1; this.buzz(w.rpm > 500 ? 12 : 28);
+  }
+  /* sem espaço em comum: quem está na mira é quem a câmera reconhece ali; cada projétil abre no cone da arma */
+  seen(d) {
+    const w = this.w, s = (this.ads ? w.spreadAds : w.spreadHip) || 0, L = []; let who = 0;
+    for (let i = 0; i < (w.pellets || 1); i++) { const a = Math.random() * 6.283, r = Math.min(2, Math.sqrt(-2 * Math.log(1 - Math.random() * .9999))) * s * .5, q = V3.set(Math.cos(a) * r, Math.sin(a) * r, 0).applyQuaternion(Q2.fromArray(this.pose.q)).add(d).normalize(), h = this.vision.hit(q); if (h?.id) L.push({ id: h.id, h: h.head, d: Math.round(h.dist * 10) / 10 }); else if (h) who = 1; }
+    if (who && !L.length && this.now - (this.whoT || -9) > 4) { this.whoT = this.now; this.banner('Quem é?', 'Registre as roupas antes da próxima partida'); } return L;
   }
   buzz(p) { if (this.settings.haptics) try { navigator.vibrate?.(p); } catch { } }
   /* ---- quadro ---- */
@@ -183,7 +193,7 @@ export class Game {
     for (const x of a.players) if (x.id !== this.myId) {
       const y = idp[x.id] || x; let r = this.others.get(x.id);
       if (!r) { r = createRemotePlayer({ name: x.name, team: x.team, enemy: this.cfg.mode === 'team' ? x.team !== this.me?.team : ['ffa', 'infection'].includes(this.cfg.mode) }); this.root.add(r.object); this.others.set(x.id, r); }
-      r.object.visible = y.conn !== false && !!y.p; if (y.p && x.p) r.update(dt, { ...y, p: x.p.map((v, j) => lerp(v, y.p[j], k)) });
+      r.object.visible = !this.vision && y.conn !== false && !!y.p; if (y.p && x.p) r.update(dt, { ...y, p: x.p.map((v, j) => lerp(v, y.p[j], k)) });
     }
     for (const [id, r] of this.others) if (!idp[id]) { this.root.remove(r.object); this.others.delete(id); }
     this.identify(dt);
@@ -195,6 +205,7 @@ export class Game {
   /* identificação acima da cabeça (aliados e inimigos) */
   identify(dt) {
     const L = [], md = this.cfg.mode, me = this.me;
+    if (this.vision) { this.marks.maxDrop = 1.5; return this.idSeen(dt, L, md, me); }
     for (const [id, r] of this.bots) {
       if (r.s.dead || !r.st.p) continue; const st = r.st, y = st.p[1] || 0; let h;
       if (r.s.headTop) { r.s.headTop(T1); this.root.worldToLocal(T1); h = T1.toArray(); } else h = [st.p[0], y + 1.82 - (st.crouch || 0) * .6, st.p[2]];
@@ -212,6 +223,17 @@ export class Game {
       const ally = md === 'team' ? x.team === me?.team : md === 'ffa' ? false : md === 'infection' ? !!x.infected === !!me?.infected : true;
       L.push({ id: x.id, ally, name: x.name, tag: x.conn === false ? 'SEM SINAL' : md === 'team' ? 'EQUIPE ' + x.team : ally ? 'ALIADO' : x.infected ? 'INFECTADO' : 'HOSTIL', off: x.conn === false, hp: x.hp / x.maxHp, head: h, chest: [h[0], h[1] - .5, h[2]] });
     }
+    this.marks.update(dt, this.pose.p, L);
+  }
+  /* a placa segue a pessoa na imagem da câmera; atrás de uma parede de verdade ela não é vista, e a placa some */
+  idSeen(dt, L, md, me) {
+    const ps = this.last.players, key = ps.map(p => p.id + p.conn).join(); if (key !== this.pkey || this.looksV !== this.looks) { this.pkey = key; this.looksV = this.looks; this.vision.setPeople(ps.filter(p => p.id !== this.myId && p.conn !== false).map(p => ({ id: p.id, looks: this.looks?.[p.id] }))); }
+    for (const t of this.vision.tracks) {
+      if (t.n < 2) continue; const x = ps.find(p => p.id === t.id), q = this.vision.place(t); if (!x) { L.push({ id: t.k, ally: true, name: 'Pessoa', tag: 'NÃO IDENTIFICADA', hp: 1, ...q }); continue; }
+      const ally = md === 'team' ? x.team === me?.team : md === 'infection' ? !!x.infected === !!me?.infected : false;
+      L.push({ id: x.id, ally, name: x.name, tag: !x.alive ? 'ABATIDO' : x.paused ? 'EM PAUSA' : x.shield > 0 ? 'PROTEGIDO' : md === 'team' ? 'EQUIPE ' + x.team : ally ? 'ALIADO' : x.infected ? 'INFECTADO' : 'HOSTIL', off: !x.alive || x.paused, hp: Math.max(0, x.hp) / x.maxHp, ...q });
+    }
+    const h = this.vision.hit(this.aim(T1)), x = h && ps.find(p => p.id === h.id), on = !!x?.alive && L.some(l => l.id === x.id && !l.ally); if (on !== this.onT) { this.onT = on; $('#cross').classList.toggle('on', on); }
     this.marks.update(dt, this.pose.p, L);
   }
   /* ---- HUD ---- */
@@ -246,13 +268,13 @@ export class Game {
   feed(e) { const d = document.createElement('div'); d.textContent = `${this.names[e.by] || 'Operador'}  ▸  ${this.names[e.target] || 'Inimigo'}${e.head ? '  (cabeça)' : ''}`; if (e.by === this.myId) d.className = 'me'; const f = $('#feed'); f.append(d); if (f.children.length > 4) f.firstChild.remove(); setTimeout(() => d.remove(), 4500); }
   dispose() {
     this.ac.abort(); this.marks.dispose(); this.zoom.dispose(); this.vm.object.visible = true; for (const r of this.bots.values()) r.s.dispose(); this.bots.clear(); this.root.removeFromParent(); this.arcs.forEach(a => a.el.remove());
-    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#netl').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads', 'scope');
+    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#netl').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads', 'scope'); $('#cross').classList.remove('on');
   }
 }
 const NUL = { object: new THREE.Group(), update() { }, dispose() { }, setLOD() { }, hit() { }, die() { }, fire() { }, dead: true };
 const XPW = { kill: 'eliminação', head: 'cabeça', headshot: 'cabeça', assist: 'assistência', wave: 'onda concluída', boss: 'chefe', win: 'vitória', objective: 'objetivo', survive: 'sobrevivência', infect: 'infecção', participation: 'participação' };
 export const MODES = {
-  survival: { name: 'Sobrevivência', d: 'Ondas progressivas de inimigos.', solo: 1 }, ffa: { name: 'Todos contra todos', d: 'Cada um por si.', multi: 1 }, team: { name: 'Batalha de equipes', d: 'Equipe A contra equipe B.', multi: 1 },
+  survival: { name: 'Sobrevivência', d: 'Ondas progressivas de inimigos.', solo: 1 }, ffa: { name: 'Duelo', d: 'Um contra um ou todos contra todos.', multi: 1 }, team: { name: 'Batalha de equipes', d: 'Equipe A contra equipe B.', multi: 1 },
   coop: { name: 'Cooperativo', d: 'Juntos contra os bots.', multi: 1 }, boss: { name: 'Caça ao chefe', d: 'Um alvo blindado e sua escolta.', solo: 1, multi: 1 },
   objective: { name: 'Captura de objetivo', d: 'Conquiste e segure a área marcada.', solo: 1, multi: 1 }, defense: { name: 'Defesa de base', d: 'Proteja a posição das ondas.', solo: 1, multi: 1 }, infection: { name: 'Infecção', d: 'Um infectado converte os demais.', multi: 1 },
 };

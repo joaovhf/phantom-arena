@@ -4,6 +4,7 @@ import { createARSession, createReticle } from '../ar/session.js';
 import { Calibrator } from '../ar/calibration.js';
 import { RoomMapper, KINDS } from '../ar/mapper.js';
 import { solvePair } from '../ar/pair.js';
+import { PersonVision } from '../ar/vision.js';
 import { AutoRoom } from '../ar/roomscan.js';
 import { World } from '../sim/world.js';
 import { SAMPLE_MAPS } from '../sim/maps.js';
@@ -48,6 +49,22 @@ export class ARFlow {
     this.onFound = null; s.setOccluderDebug(P.settings.occDebug); if (!k) return null; if (k === 'm') { this.room.dispose(); return this.edit(this.found); }
     const m = this.found, W = m && new World(m); return W && W.cellArea(W.mainComp) >= 3 ? m : open;
   }
+  /* ---- jogador contra jogador: nada para alinhar, cada câmera reconhece as pessoas ---- */
+  async free() {
+    const s = this.s, a = this.app; if (this.dead) return null; s.setArena(new THREE.Matrix4()); this.show('<h3>Quase lá</h3><p>Preparando o reconhecimento de pessoas. Só demora na primeira vez.</p><div class="bar" id="vb"><i style="transform:scaleX(.4)"></i></div>');
+    if (!this.vis) { const v = this.vis = a.vision = new PersonVision(s); try { await v.load(); } catch (e) { console.error(e); throw new Error('Não foi possível carregar o reconhecimento de pessoas. Confira a internet e tente de novo.'); } if (this.dead) return null; s.addTicker(() => v.update()); }
+    const t0 = performance.now(); while (!this.dead && !this.vis.seen && performance.now() - t0 < 15000) { if (this.vis.err) break; await new Promise(r => setTimeout(r, 100)); } if (this.dead) return null;
+    if (!this.vis.seen) throw new Error('O reconhecimento de pessoas não funcionou neste navegador. Atualize o sistema do celular e tente de novo.'); return { ok: true, dist: null, method: 'free', kind: s.kind };
+  }
+  /* sala de espera com a câmera aberta: mostra quem está sendo visto e registra roupas quando há três ou mais */
+  freeLobby(L) {
+    const a = this.app, v = this.vis, on = L.players.filter(p => p.conn), oth = on.filter(p => p.id !== a.id), ok = on.length > 1 && on.every(p => p.calib?.ok), many = on.length > 2, miss = many ? on.filter(p => !p.looks?.length) : [], h = !!a.host, last = miss.length <= 1, go = ok && last;
+    v.setPeople(oth.map(p => ({ id: p.id, looks: p.looks })));
+    this.show(`<h3>${on.length < 2 ? 'Esperando alguém entrar' : !ok ? 'Aguardando os outros' : go ? 'Tudo pronto' : 'Quem é quem?'}</h3><p id="live"></p><div class="rows">${oth.map(p => `<div class="row"><b></b>${many ? `<button class="btn c" data-lk="${p.id}">${p.looks?.length ? 'Registrado' : 'Registrar'}</button>` : `<small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'pronto' : 'falta abrir a câmera'}</small>`}</div>`).join('')}</div>${many ? '<p>Aponte para a pessoa e toque no nome dela. O jogo guarda as cores da roupa para saber em quem você acertou. Basta uma pessoa fazer isso com cada um.</p>' : ''}${h ? `<button class="btn pri c" id="go" ${go ? '' : 'disabled'}>Iniciar partida</button><p>Código da sala: <b>${a.code}</b></p>` : `<p>O anfitrião inicia a partida.</p>`}<button class="btn c" id="lb">Fechar a câmera</button>`);
+    this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = oth[i].name); if ($('#go')) $('#go').onclick = () => a.host.start(); $('#lb').onclick = () => { this.wait = false; a.exitAR(); };
+    this.sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const t = v.center(); if (!t) return a.toast('Aponte a câmera para a pessoa e tente de novo.'); a.link.send({ k: 'look', id: b.dataset.lk, look: t.look }); a.toast('Roupa registrada.'); });
+    this.tick = () => { const e = $('#live'); if (!e) return; const t = v.center(), n = t && (oth.find(p => p.id === t.id)?.name || (many ? 'pessoa ainda não registrada' : 'pessoa')); const x = t ? `Vendo: ${n}, a ${t.dist.toFixed(1).replace('.', ',')} m` : v.tracks.length ? 'Pessoa fora do centro' : 'Aponte a câmera para o outro jogador'; if (e.textContent !== x) e.textContent = x; };
+  }
   /* ---- alinhamento ---- */
   async calibrate() {
     const s = this.s, a = this.app;
@@ -75,8 +92,8 @@ export class ARFlow {
         s.setArena(new THREE.Matrix4().makeRotationY(r.yaw).setPosition(...r.t)); this.tick = null; a.toast('Celulares alinhados.'); this.pairInfo = r; ok({ ok: true, dist: null, method: 'pair', kind: s.kind });
       };
       this.tick = () => {
-        const e = $('#live'), h = a.hp, now = performance.now(); if (!h || now - h.at > 1500) { if (e) e.textContent = 'Sem sinal da câmera do anfitrião. Peça para ele deixar a câmera do jogo aberta.'; if (S) intro(); return; }
-        if (!S) { if (e && /^Sem sinal/.test(e.textContent)) e.textContent = ''; return; } if (s.state === 'lost') return intro('Rastreamento perdido. Tentem de novo.');
+        const e = $('#live'), h = a.hp, now = performance.now(); if (!h || now - h.at > 1500) { const on = a.lob?.players.find(p => p.host)?.calib?.ok; if (e) e.textContent = on ? `A posição do anfitrião não está chegando (${a.link?.via || 'rede'}). Os dois no mesmo Wi-Fi costuma resolver.` : 'O anfitrião ainda não abriu a câmera, ou fechou.'; if (S) intro(); return; }
+        if (!S) { if (e && /^(A posição|O anfitrião)/.test(e.textContent)) e.textContent = ''; return; } if (s.state === 'lost') return intro('Rastreamento perdido. Tentem de novo.');
         if (h !== last) { last = h; S.push({ h, g: { p: s.camera.position.toArray(), q: s.camera.quaternion.toArray() } }); if (S.length > 200) S.shift(); }
         let d = 0; for (const x of S) d = Math.max(d, Math.hypot(x.h.p[0] - S[0].h.p[0], x.h.p[2] - S[0].h.p[2])); if (e) e.textContent = move ? `Percorrido: ${m2(d)} de 1 m` : 'Lendo a direção'; const q = now - t0;
         if (move ? (d > .98 && q > 1500) || q > 15000 : q > 2200) end();
@@ -164,7 +181,7 @@ export class ARFlow {
   /* ---- espera ---- */
   waiting() { if (!this.app.calib) { this.show('<h3>De volta à sala</h3><p>O alinhamento precisa ser refeito.</p>'); return this.app.recal(); } this.wait = true; this.onLobby(this.app.lob); }
   onLobby(L) {
-    if (!this.wait || !L || this.app.game) return; const a = this.app, on = L.players.filter(p => p.conn), ok = on.every(p => p.calib?.ok), h = !!a.host;
+    if (!this.wait || !L || this.app.game) return; if (this.vis) return this.freeLobby(L); const a = this.app, on = L.players.filter(p => p.conn), ok = on.every(p => p.calib?.ok), h = !!a.host;
     this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}${h && !ok && a.ref?.method === 'auto' ? '<p>Quem falta alinhar encosta o celular em cima do seu, apontando para o mesmo lado. Depois vocês andam dois passos juntos.</p>' : ''}${h ? `<p>Código da sala: <b>${a.code}</b></p>` : on.find(p => p.id === a.id)?.calib?.ok ? '' : '<p>O anfitrião refez o alinhamento. Toque em Refazer.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>`);
     this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name);
     if ($('#go')) $('#go').onclick = () => a.host.start();
@@ -172,5 +189,5 @@ export class ARFlow {
   }
   setMap() { }
   end() { this.wait = false; this.tick = null; this.reticle(false); const r = this.res; this.res = null; r?.(null); }
-  dispose() { this.dead = true; this.room?.dispose(); this.cal?.stopMarker(); this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
+  dispose() { this.dead = true; this.vis?.dispose(); if (this.app.vision === this.vis) this.app.vision = null; this.room?.dispose(); this.cal?.stopMarker(); this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
 }

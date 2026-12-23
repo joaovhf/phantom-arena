@@ -22,7 +22,7 @@ export async function probe() {
   return { webxr, slam, gyro, camera, secure: secure() };
 }
 
-async function askMotion() { // iOS 13+: must run inside the tap
+export async function askMotion() { // iOS 13+: must run inside the tap
   for (const E of [globalThis.DeviceOrientationEvent, globalThis.DeviceMotionEvent]) {
     if (typeof E?.requestPermission !== 'function') continue;
     let r; try { r = await E.requestPermission(); } catch (e) { throw arError('motion-denied', e.message); }

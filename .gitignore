@@ -1,3 +1,5 @@
 test/_tmp/
 test/_look.html
 node_modules/
+test/people/
+test/shots/duel-*.png

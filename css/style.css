@@ -70,3 +70,5 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #sheet:not(.full){right:auto;top:0;width:min(330px,40vw);align-items:end;padding-right:0;padding-left:calc(10px + var(--sl))}#sheet:not(.full) .panel{padding:12px;gap:8px;max-height:96vh}#sheet:not(.full) .btn{min-height:44px;font-size:18px;padding:6px 12px}#sheet:not(.full) .seg button{min-height:38px;font-size:16px;padding:4px 8px}#sheet:not(.full) .panel p{font-size:14px}
 #sheet.full .panel{max-width:640px;gap:8px}#banner{top:20%}#banner b{font-size:32px}#banner span{font-size:17px}#feed>div{max-width:29vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#down,#lost,#netl{top:30%}#count{font-size:120px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}#banner.go,#xp div{animation-timing-function:step-end}}
+
+#cross.on i{background:#ff5a3c!important}#cross.on{filter:drop-shadow(0 0 3px #ff5a3c)}

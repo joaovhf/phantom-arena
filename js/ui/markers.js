@@ -69,8 +69,8 @@ export class Markers {
       m.s.visible = m.o > .02; if (!m.s.visible) return;
       m.m.opacity = m.o * .95; const px = clamp(176 - dist * 6, 120, 168), w = px * 2 / (P[0] * innerWidth); m.s.scale.set(w, w * H / W, 1);
       // muito perto, a placa sairia pelo topo da tela: desce o necessário (até 40 cm)
-      VP.copy(m.s.position); this.root.localToWorld(VP); VP.applyMatrix4(this.cam.matrixWorldInverse); const z = -VP.z, lim = 1 - (px * H / W + 10) / innerHeight;
-      if (z > .1) { const ny = (VP.y * P[5]) / z; if (ny > lim) m.s.position.y -= Math.min(.4, (ny - lim) * z / P[5]); }
+      VP.copy(m.s.position); this.root.localToWorld(VP); VP.applyMatrix4(this.cam.matrixWorldInverse); const z = -VP.z, lim = 1 - 2 * (px * H / W + 6) / innerHeight;
+      if (z > .1) { const ny = (VP.y * P[5]) / z; if (ny > lim) m.s.position.y -= Math.min(this.maxDrop || .4, (ny - lim) * z / P[5]); }
       const r = dist < 10 ? Math.round(dist * 2) / 2 : Math.round(dist); if (m.r === undefined || Math.abs(dist - m.r) > .35) m.r = r;
       m.draw({ ...d, dist: String(m.r).replace('.', ',') + ' m' });
     });

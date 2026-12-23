@@ -8,14 +8,15 @@ Combate tático em realidade aumentada no navegador, sozinho contra bots ou com 
 3. Gire devagar mostrando paredes e móveis: o jogo reconhece sozinho. Toque em **Começar** quando quiser; o reconhecimento continua durante a partida.
 Sem câmera por perto? **Treinar sem câmera** usa um ambiente virtual.
 
-## Conectar dois celulares
-1. Ligue os dois na mesma rede Wi‑Fi. No primeiro: **Criar partida**, modo, **Abrir sala**.
-2. No segundo: leia o QR Code ou toque em **Entrar** e digite o código de 6 caracteres.
-3. O anfitrião toca em **Abrir a câmera**, escolhe **Automático** e mostra o ambiente.
-4. O convidado toca em **Alinhar com o anfitrião**, encosta o celular em cima do celular dele (os dois na horizontal, apontando para o mesmo lado) e os dois andam juntos dois passos. Ninguém marca pontos.
-5. Com todos alinhados, o anfitrião inicia. O jogo precisa ficar aberto no aparelho do anfitrião.
+## Jogar contra outra pessoa (Duelo, equipes, infecção; sem bots)
+1. No primeiro celular: **Criar partida**, **Duelo**, **Abrir sala**. No segundo: QR Code ou **Entrar** e o código.
+2. Cada um toca em **Abrir a câmera** no próprio celular. Não há nada para alinhar.
+3. O anfitrião inicia. Aponte para a pessoa: a mira fica vermelha e o tiro conta.
 
-Alternativas: dois pontos no chão com um terceiro de conferência, ou `marcador.html` impresso (quadrado preto com 15 cm).
+Como funciona: um detector de pessoas (MediaPipe) roda no próprio celular, a imagem não sai dele. O aparelho informa quem estava na mira; o anfitrião confere cadência, munição, vida e dano. Com três ou mais jogadores, uma pessoa registra a roupa de cada um na sala de espera, apontando e tocando no nome.
+
+## Jogar juntos contra bots
+Os bots precisam estar no mesmo lugar para todos, então aqui há alinhamento: o anfitrião abre a câmera em **Automático**; o convidado encosta o celular no dele e os dois andam dois passos. Alternativas: dois pontos no chão com um terceiro de conferência, ou `marcador.html` impresso (quadrado preto com 15 cm).
 
 ## Arquitetura
 | Parte | Onde |
@@ -28,12 +29,13 @@ Alternativas: dois pontos no chão com um terceiro de conferência, ou `marcador
 | Interface e identificação acima da cabeça | `js/app.js`, `js/ui/` |
 
 ## Testes
-`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
+`node test/sim-all.mjs`, `node test/host-test.mjs`, `node test/net-test.mjs rtc`, `node test/ui-solo.mjs`, `node test/mp.mjs`, `node test/align.mjs`, `node test/vision.mjs [who|main]`, `node test/duel.mjs`. A auditoria independente está em `test/audit/`. Os de navegador usam Playwright.
 
 ## Limitações conhecidas
 - O relay de reserva cifra o tráfego com uma chave derivada do código da sala. Quem tem o código e altera o próprio programa consegue se passar por outro convidado nesse caminho. Jogue com pessoas de confiança.
 - O anfitrião é um dos celulares: se ele fechar o jogo, a partida acaba. Em segundo plano, ela para.
-- No giroscópio não há deslocamento: cada pessoa joga parada no lugar.
+- No duelo, qualquer pessoa na mira pode ser tomada pelo adversário quando há só dois jogadores. Com três ou mais, roupas parecidas confundem. A arma não sabe de onde veio o tiro recebido.
+- No giroscópio, contra bots, não há deslocamento: cada pessoa joga parada no lugar.
 - No iPhone, o reconhecimento usa pontos visuais: paredes lisas, sem quadros nem textura, podem não ser encontradas. Há correção à mão.
 - No giroscópio não há reconhecimento do ambiente.
 

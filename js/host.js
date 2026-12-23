@@ -3,6 +3,8 @@
 import { WEAPONS } from './sim/weapons.js';
 import { createMatch } from './sim/match.js';
 export const EMPTY_MAP = { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
+/* jogador contra jogador sem bots não precisa de espaço em comum: cada câmera reconhece as pessoas */
+export const isFree = c => ['ffa', 'team', 'infection'].includes(c.mode) && !(c.bots > 0);
 export const TEAM_MODES = new Set(['team']);
 const STEP = 1 / 30, MAX_PLAYERS = 8, ALIGN_TOL = 0.2; // m: desvio máximo no ponto de conferência C
 const r3 = (_, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
@@ -24,7 +26,7 @@ function cleanInput(m) {
   if (!m || typeof m !== 'object') return null;
   switch (m.t) {
     case 'pose': return vec(m.p, 3) && vec(m.q, 4) && m.p.every(v => Math.abs(v) < 100) ? { t: 'pose', p: m.p, q: m.q } : null;
-    case 'fire': return vec(m.o, 3) && vec(m.d, 3) && num(m.seq) ? { t: 'fire', seq: m.seq, o: m.o, d: m.d, ads: !!m.ads, ts: num(m.ts) ? m.ts : undefined } : null;
+    case 'fire': return vec(m.o, 3) && vec(m.d, 3) && num(m.seq) ? { t: 'fire', seq: m.seq, o: m.o, d: m.d, ads: !!m.ads, ts: num(m.ts) ? m.ts : undefined, hits: Array.isArray(m.hits) ? m.hits.slice(0, 12).filter(h => h && okId(h.id)).map(h => ({ id: h.id, h: h.h === true, d: num(h.d) ? h.d : 3 })) : undefined } : null;
     case 'reload': return { t: 'reload' };
     case 'switch': return { t: 'switch', slot: m.slot ? 1 : 0 };
     case 'pause': return { t: 'pause', on: !!m.on, why: str(m.why, 24) };
@@ -65,12 +67,16 @@ export class HostServer {
       if (m.calib) this._calib(p, m.calib);
       return this.lobby();
     }
+    if (m.k === 'look') { // cores da roupa vistas por outro aparelho: 32 números, nenhuma imagem
+      const now = performance.now(); if (now - (p.lkT || -1e4) < 150) return; p.lkT = now; const q = this.roster.get(m.id); if (q && q !== p && vec(m.look, 32) && m.look.every(v => v >= 0 && v <= 1)) { q.looks = [...(q.looks || []), m.look].slice(-3); this.lobby(); } return;
+    }
     if (m.k === 'bye') { this._left(nid, true); }
   }
   /* o anfitrião define a referência; cada convidado só vale se mediu o mesmo ponto C no mesmo lugar */
   _calib(p, c) {
     const v = c && { ok: !!c.ok, dist: num(c.dist) ? c.dist : null, method: str(c.method, 12), kind: str(c.kind, 8), c: vec(c.c, 2) ? c.c : null, ref: c.ref | 0 };
     if (!v) { p.calib = null; return; }
+    if (v.method === 'free') { v.ok = v.ok && !!this.cfg.free; p.calib = v; return; } if (this.cfg.free) v.ok = false;
     if (p.netId === 'local') { if (v.ok) { v.ref = (this.ref?.ref || 0) + 1; this.ref = v; } } else if (v.ok) this._check(v);
     p.calib = v; if (p.netId === 'local' && v.ok) for (const q of this.roster.values()) if (q !== p && q.calib?.ok) this._check(q.calib);
   }
@@ -104,7 +110,7 @@ export class HostServer {
     this.lobby();
   }
   lobby() {
-    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, host: p.netId === 'local' })) });
+    this._all({ k: 'lobby', phase: this.phase, cfg: this.cfg, ref: this.ref, hasMap: !!this.map, players: [...this.roster.values()].map(p => ({ id: p.id, name: p.name, level: p.level, team: p.team, conn: p.conn, calib: p.calib, looks: p.looks?.map(l => l.map(v => Math.round(v * 100) / 100)), host: p.netId === 'local' })) });
   }
   setCfg(c) { if (this.phase === 'live') return; Object.assign(this.cfg, c); this.lobby(); }
   setMap(map) { this.map = slim(map); this._all({ k: 'map', map: this.map }); this.lobby(); }
