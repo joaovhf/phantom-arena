@@ -9,7 +9,7 @@ export const MODES = ['ffa', 'team', 'survival', 'coop', 'boss', 'objective', 'd
 const DEFAULTS = { // timeLimit s, scoreLimit
   ffa: [300, 15], team: [300, 25], survival: [1200, 0], coop: [600, 0], boss: [480, 0], objective: [360, 60], defense: [300, 5], infection: [240, 0],
 };
-const HISTORY = 0.4, PAUSE_BUDGET = 120, RECONNECT = 60, STALE = 4, RPM_TOL = 0.15, ORIGIN_TOL = 0.6;
+const HISTORY = 0.4, PAUSE_BUDGET = 120, RECONNECT = 60, STALE = 4, RPM_TOL = 0.25, PAUSE_DELAY = 0.7, JUMP_LOCK = 0.5, ORIGIN_TOL = 0.6;
 const HP = 100, ARMOR = 50, ARMOR_DELAY = 4, ARMOR_RATE = 22, RESPAWN = 5, SPAWN_SHIELD = 2, PVP_MUL = 0.8, HEADSTART = 8;
 const hyp = Math.hypot, r3 = (v) => Math.round(v * 1000) / 1000, v3 = (a) => [r3(a[0]), r3(a[1]), r3(a[2])];
 const fin = (a, n) => Array.isArray(a) && a.length >= n && a.slice(0, n).every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1000);
@@ -80,7 +80,7 @@ export class Match {
     if (P) { P.left = false; if (name) P.name = name; this.setConnected(id, true); return P; }
     if (this.mode === 'team' && team !== 'A' && team !== 'B') { let a = 0, b = 0; for (const p of this.players.values()) if (!p.left) p.team === 'A' ? a++ : b++; team = a <= b ? 'A' : 'B'; }
     if (this.mode === 'ffa' || this.pve || this.mode === 'infection') team = this.mode === 'ffa' || this.mode === 'infection' ? null : team === 'B' ? 'B' : 'A';
-    const custom = loadout.custom || {}, prim = WEAPONS[loadout.primary] ? loadout.primary : 'assault', sec = WEAPONS[loadout.secondary] ? loadout.secondary : 'pistol';
+    const custom = loadout.custom || {}, prim = Object.hasOwn(WEAPONS, loadout.primary) ? loadout.primary : 'assault', sec = Object.hasOwn(WEAPONS, loadout.secondary) ? loadout.secondary : 'pistol';
     P = { id, name: name || String(id), team, loadout, p: null, q: [0, 0, 0, 1], body: null, hp: HP, maxHp: HP, armor: ARMOR, maxArmor: ARMOR, alive: true, slot: 0,
       guns: [prim, sec].map((w) => { const wp = resolveWeapon(w, custom[w]); return { id: w, wp, ammo: wp.mag, reserve: wp.reserve }; }),
       reloadT: 0, reloadDur: 0, switchT: 0, tat: 0, seq: -Infinity, kills: 0, deaths: 0, assists: 0, score: 0, infected: false, conn: true, left: false, discW: 0,
@@ -94,11 +94,11 @@ export class Match {
   setConnected(id, on) {
     const P = this.players.get(id); if (!P || P.left && !on) return;
     P.conn = !!on;
-    if (on) { P.left = false; P.seq = -Infinity; P.tat = Math.min(P.tat, this.t); P.poseW = this.wall; P.hist.length = 0; } else P.discW = this.wall;
+    if (on) { P.left = false; P.seq = -Infinity; P.poseW = this.wall; P.hist.length = 0; } else P.discW = this.wall;
   }
   checkEmpty() { if (![...this.players.values()].some((p) => !p.left)) this.end(null); }
   hostile(bot, P) { return !(this.mode === 'infection' && P.infected); }
-  targetable(P) { return !!(P.alive && P.body && P.conn && !P.left && !P.paused && P.shield <= 0); }
+  targetable(P) { return !!(P.alive && P.body && P.conn && !P.left && !(P.paused && this.wall - P.pausedAt > PAUSE_DELAY) && P.shield <= 0); }
   enemies(a, b) {
     if (a === b) return false;
     if (this.mode === 'ffa') return true;
@@ -123,7 +123,9 @@ export class Match {
   pose(P, m) {
     if (!fin(m.p, 3) || !fin(m.q, 4)) return false;
     const l = hyp(m.q[0], m.q[1], m.q[2], m.q[3]); if (l < 0.1) return false;
-    P.p = m.p.slice(0, 3); P.q = m.q.slice(0, 4).map((v) => v / l); P.poseW = this.wall;
+    // salto maior que o de uma pessoa andando (relocalização ou trapaça): aceita a posição, mas segura os disparos por um instante
+    if (P.p && hyp(m.p[0] - P.p[0], m.p[1] - P.p[1], m.p[2] - P.p[2]) > 0.8 + 6 * Math.min(1, this.wall - P.poseW)) P.jumpW = this.wall;
+    P.poseAt = this.t; P.p = m.p.slice(0, 3); P.q = m.q.slice(0, 4).map((v) => v / l); P.poseW = this.wall;
     if (P.paused && P.why === 'stale') { P.paused = false; P.why = null; P.shield = Math.max(P.shield, 1); }
     // body: a person holds the phone ~0.35 m in front of the face
     const q = P.q, f = quatForward(q); let hx = f[0], hz = f[2];
@@ -176,13 +178,14 @@ export class Match {
     if (!fin(m.o, 3) || !fin(m.d, 3)) return this.reject(P, 'data', seq);
     const l = hyp(m.d[0], m.d[1], m.d[2]); if (l < 0.5 || l > 1.5) return this.reject(P, 'dir', seq);
     if (!P.p) return this.reject(P, 'pose', seq);
+    if (this.wall - (P.jumpW ?? -9) < JUMP_LOCK) return this.reject(P, 'jump', seq);
     const o = m.o.slice(0, 3), near = (p) => hyp(o[0] - p[0], o[1] - p[1], o[2] - p[2]) <= ORIGIN_TOL;
     if (!near(P.p) && !P.hist.some((h) => h.t > this.t - HISTORY && near(h.p))) return this.reject(P, 'origin', seq);
     const g = P.guns[P.slot], wp = g.wp;
     if (P.switchT > 0.08) return this.reject(P, 'switch', seq);
     if (P.reloadT > 0) return this.reject(P, 'reload', seq);
     if (g.ammo <= 0) { this.emit({ e: 'empty', id: P.id }); return this.reject(P, 'ammo', seq); }
-    const iv = 60 / wp.rpm; if (this.t < P.tat - Math.min(RPM_TOL, iv * 2) - 1e-6 && P.tat > this.t) return this.reject(P, 'rpm', seq);
+    const iv = 60 / wp.rpm; if (this.t < P.tat - Math.min(RPM_TOL, iv * 2.6) - 1e-6 && P.tat > this.t) return this.reject(P, 'rpm', seq);
     P.tat = Math.max(P.tat, this.t) + iv; g.ammo--; P.shots++; this.stats.shots++; P.shield = 0;
     // a phone pushed through a virtual wall must not shoot from the far side
     const b = P.body; let blocked = false;
@@ -408,7 +411,7 @@ export class Match {
       if (P.shield > 0) P.shield = Math.max(0, P.shield - dt);
       if (!P.alive) { if (P.respawnIn > 0) { P.respawnIn -= dt; if (P.respawnIn <= 0) this.revive(P); } continue; }
       if (P.switchT > 0) P.switchT -= dt;
-      if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; const g = P.guns[P.slot], k = Math.min(g.wp.mag - g.ammo, g.reserve); g.ammo += k; g.reserve -= k; } }
+      if (P.reloadT > 0 && !P.paused) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; const g = P.guns[P.slot], k = Math.min(g.wp.mag - g.ammo, g.reserve); g.ammo += k; g.reserve -= k; } }
       if (P.armor < P.maxArmor && this.t - P.lastHurt > ARMOR_DELAY) P.armor = Math.min(P.maxArmor, P.armor + ARMOR_RATE * dt);
     }
     if (this.later.length) { const due = this.later.filter((x) => x.t <= this.t); if (due.length) { this.later = this.later.filter((x) => x.t > this.t); for (const x of due) x.f(); } }
@@ -448,7 +451,8 @@ export class Match {
   checkEnd() {
     if (this.phase !== 'live') return; const ps = [...this.players.values()].filter((p) => !p.left), over = this.timeLimit > 0 && this.liveT >= this.timeLimit;
     if (this.pve) {
-      if (ps.length && ps.every((p) => !p.alive && p.respawnIn === -1)) return this.end('bots');
+      const out = (p) => !p.alive && p.respawnIn === -1; // quem nunca entrou em RA ou sumiu há mais de 10 s não segura a partida
+      if (ps.some(out) && ps.every((p) => out(p) || !p.body || (!p.conn && this.wall - p.discW > 10))) return this.end('bots');
       if (over) return this.end(this.mode === 'survival' || this.mode === 'defense' ? 'players' : 'bots'); return;
     }
     if (this.mode === 'ffa') { const s = ps.slice().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths); if (s.length && (over || (this.scoreLimit && s[0].kills >= this.scoreLimit))) this.end(s.length > 1 && s[0].kills === s[1].kills && s[0].deaths === s[1].deaths ? null : s[0].id); return; }
@@ -470,7 +474,7 @@ export class Match {
     const players = [];
     for (const P of this.players.values()) {
       if (P.left) continue; const g = P.guns[P.slot];
-      players.push({ id: P.id, name: P.name, team: P.team, p: P.p ? v3(P.p) : null, q: P.q.map(r3), hp: Math.ceil(P.hp), maxHp: P.maxHp, armor: Math.ceil(P.armor), maxArmor: P.maxArmor, alive: P.alive, weapon: g.id, slot: P.slot, ammo: g.ammo, reserve: g.reserve, reload: P.reloadT > 0 ? r3(Math.max(0.01, 1 - P.reloadT / P.reloadDur)) : 0,
+      players.push({ id: P.id, name: P.name, team: P.team, p: P.p ? v3(P.p) : null, pt: r3(P.poseAt || 0), q: P.q.map(r3), hp: Math.ceil(P.hp), maxHp: P.maxHp, armor: Math.ceil(P.armor), maxArmor: P.maxArmor, alive: P.alive, weapon: g.id, slot: P.slot, ammo: g.ammo, reserve: g.reserve, reload: P.reloadT > 0 ? r3(Math.max(0.01, 1 - P.reloadT / P.reloadDur)) : 0,
         kills: P.kills, deaths: P.deaths, assists: P.assists, score: P.score, infected: P.infected, conn: P.conn, paused: P.paused, respawnIn: P.alive ? 0 : P.respawnIn === -1 ? -1 : r3(P.respawnIn), shield: r3(P.shield) });
     }
     const O = this.obj;

@@ -65,10 +65,14 @@ function clothMat() {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color;varying vec4 vF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=color;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vF;uniform vec3 uC;uniform float uCam;uniform sampler2D tC,tS;')
-      .replace('#include <color_fragment>', 'float nz=texture2D(tS,vNormalMapUv*.21).r;vec3 c=mix(uC,texture2D(tC,vNormalMapUv*.10).rgb*.6,uCam);c*=(.86+.28*nz)*vF.r;c=mix(c,c*.55,vF.g);diffuseColor.rgb=c;')
-      .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, 'vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.3).xyz*2.-1.;mapN=normalize(vec3(mapN.xy*.30+nS.xy*.38,1.));'));
+      .replace('#include <color_fragment>', `float nz=texture2D(tS,vNormalMapUv*.21).r;vec2 wu=vNormalMapUv;vec3 c=mix(uC,texture2D(tC,wu*.10).rgb*.6,uCam);
+        // tecido de sarja: fios visíveis, trama antirrasgo, desbotado nas dobras altas e sujeira nas baixas
+        float th=texture2D(normalMap,wu*.66).x*.6+texture2D(normalMap,wu.yx*.66).y*.4;vec2 rg=abs(fract(wu*vec2(2.,2.))-.5);float rip=smoothstep(.455,.485,max(rg.x,rg.y));
+        float wear=smoothstep(.82,1.02,vF.r),mot=texture2D(tS,wu*vec2(.9,.55)+.3).g,dirt=smoothstep(.52,.72,texture2D(tS,wu*.07+.6).r);
+        c*=(.80+.40*nz)*vF.r*vF.r;c*=.72+.56*th;c*=1.+rip*.10;c*=.90+.20*mot;c=mix(c,c*1.22+.006,wear*.6);c=mix(c,c*vec3(.74,.70,.64),dirt*.45);c=mix(c,c*.55,vF.g);diffuseColor.rgb=c;`)
+      .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, 'vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.3).xyz*2.-1.;vec3 nT=texture2D(normalMap,vNormalMapUv*.66).xyz*2.-1.;vec3 nF=texture2D(tS,vNormalMapUv*vec2(1.3,.75)).xyz*2.-1.;mapN=normalize(vec3(mapN.xy*.25+nT.xy*.6+nS.xy*.42+nF.xy*.36,1.));'));
   };
-  m.customProgramCacheKey = () => 'paCloth1'; return m;
+  m.customProgramCacheKey = () => 'paCloth2'; return m;
 }
 
 /** Tube along +Y with elliptical section; shape(y,theta)->{x,z,ao,trim} */
@@ -80,9 +84,9 @@ function tubeGeo(ys, seg, fn) {
   const n = g.attributes.normal; for (let j = 0; j < ys.length; j++) { const a = j * (seg + 1), b = a + seg; const v = V().fromBufferAttribute(n, a).add(V().fromBufferAttribute(n, b)).normalize(); n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z); } return g;
 }
 function sleeveGeo(sg) { // y=0 at the wrist joint, forearm swells towards the elbow, compressed cloth folds
-  const L = .42, ys = [.050, .040, .034, .032, .034, .038]; for (let i = 0; i < 110; i++) ys.push(.044 + (L - .044) * (i / 109) ** 1.12);
+  const L = .56, ys = [.050, .040, .034, .032, .034, .038]; for (let i = 0; i < 110; i++) ys.push(.044 + (L - .044) * (i / 109) ** 1.12);
   return tubeGeo(ys, 56, (y, a, j) => {
-    const u = clamp((y - .03) / (L - .03), 0, 1), sw = Math.sin(Math.min(1, u * 1.25) * Math.PI * .62), hem = ss(y, .050, .060);
+    const u = clamp((y - .03) / .39, 0, 1), sw = Math.sin(Math.min(1, u * 1.25) * Math.PI * .62), hem = ss(y, .050, .060);
     let rx = .0290 + .0150 * sw, rz = .0365 + .0130 * sw; if (j < 3) { rx *= .90; rz *= .92; }
     const n1 = Math.sin(a * 2 + y * 23 + sg) * Math.cos(y * 37 - a * 3), n2 = Math.sin(a * 3 - y * 41 + 2 * sg) * .5 + Math.cos(a + y * 19) * .5, bunch = Math.exp(-Math.max(0, y - .06) / .055);
     const rd = (x) => 1 - Math.abs(Math.sin(x)), f1 = Math.pow(rd(y * (88 - 26 * u) + .95 * Math.sin(a + sg) + 1.2 * n2), 1.5), f2 = Math.pow(rd(y * 41 + a * sg + 1.5 * n1), 2), am = hem * (.0066 * bunch + .0036 + .0038 * ss(u, .5, .95));
@@ -188,7 +192,7 @@ export async function createViewModel(opts = {}) {
     // magazine grab
     if (ud.magNode) { const bb = new THREE.Box3().setFromObject(ud.magNode), c = bb.getCenter(V()), hz = Math.min(.042, (bb.max.z - bb.min.z) / 2), lmg = id === 'lmg', hx = lmg ? .036 : .0118, cx = lmg ? -.022 : 0; if (pist) c.set(0, -.080, .030); else c.y = bb.min.y + (lmg ? .05 : .052); P.magC = c; const s = shape([cx, c.y, c.z], [hx, .06, hz], .006); L.reset(); L.place([.25, .12, -.96], [.98, .08, .20], [.0135, .004, .010], [cx - hx - .001, c.y, c.z + .012]); for (const q of ['i', 'm', 'r', 'p']) L.curl(q, [s], [1.5, 1.7, 1.1], .1); L.reach('t', [cx - hx - .008, c.y + .045, c.z - .01], [s], { a: [-.6, .8], b: [-.3, .8], side: [-.9, .9], pen: 2 }); P.mag = L.save(); }
     // charging handle / slide / shell port
-    { const cp = pist ? [-.0135, .062, .030] : id === 'smg' ? [-.028, .080, -.123] : id === 'shotgun' ? [-.004, .026, -.095] : id === 'lmg' ? [.03, .075, -.05] : [-.022, .090, .068], s = pist ? shape([0, .06, -.04], [.013, .014, .095], .003) : shape([cp[0] + .012, cp[1], cp[2]], [.012, .010, .012], .004); L.reset(); if (id === 'shotgun') L.place([.45, .5, -.74], [.2, .97, .1], [.012, -.06, .0], cp); else L.place([.55, .32, -.77], [.72, -.68, .2], [.010, -.052, -.012], cp); for (const q of ['i', 'm', 'r', 'p']) L.curl(q, [s], [1.2, 1.5, .9], .35); L.reach('t', [cp[0] - .006, cp[1] - .010, cp[2] + .004], [], { a: [-.4, .9], b: [-.2, .9], side: [-.9, .9] }); P.rack = L.save(); }
+    { const cp = pist ? [-.0135, .062, .030] : id === 'smg' ? [-.028, .080, -.123] : id === 'shotgun' ? [-.004, .026, -.095] : id === 'lmg' ? [-.026, .108, .000] : [-.022, .090, .068], s = pist ? shape([0, .06, -.04], [.013, .014, .095], .003) : shape([cp[0] + .012, cp[1], cp[2]], [.012, .010, .012], .004); L.reset(); if (id === 'shotgun') L.place([.45, .5, -.74], [.2, .97, .1], [.012, -.06, .0], cp); else L.place([.55, .32, -.77], [.72, -.68, .2], [.010, -.052, -.012], cp); for (const q of ['i', 'm', 'r', 'p']) L.curl(q, [s], [1.2, 1.5, .9], .35); L.reach('t', [cp[0] - .006, cp[1] - .010, cp[2] + .004], [], { a: [-.4, .9], b: [-.2, .9], side: [-.9, .9] }); P.rack = L.save(); }
     parts.forEach((o) => rig.add(o)); return (cache[k] = P);
   }
   const apply = (H, a, b, k, off) => { H.o.position.copy(a.p); H.o.quaternion.copy(a.q); if (b && k > 0) { H.o.position.lerp(b.p, k); H.o.quaternion.slerp(b.q, k); } if (off) H.o.position.add(off); for (const n in a.b) { H.b[n].quaternion.copy(a.b[n]); if (b && k > 0) H.b[n].quaternion.slerp(b.b[n], k); } };
@@ -234,7 +238,7 @@ export async function createViewModel(opts = {}) {
       rig.position.y -= low * .26; rx -= low * .75; rz += low * .25;
       // moving parts
       const tv = ud.meta.slideTravel || .04; let sl = 0, lp = [poses.hold, null, 0], lo = null, mag = [0, 0, 0, 0], ro = null, mv2 = true;
-      if (ud.meta.pump) { sl = seg(fireT, .28, .40) * (1 - seg(fireT, .44, .56)); if (fireT > .6) sl = 0; } else if (ud.meta.boltAction) { sl = seg(fireT, .45, .58) * (1 - seg(fireT, .66, .80)); if (fireT < .9) { const k = seg(fireT, .28, .42) * (1 - seg(fireT, .80, .95)); ro = V(.036 * k, .040 * k, .030 * k + sl * tv); rz += -.10 * k; rx += .03 * k; } } else if (fireT < .09) sl = Math.sin(fireT / .09 * Math.PI) ** .7;
+      if (ud.meta.pump) { sl = seg(fireT, .28, .40) * (1 - seg(fireT, .44, .56)); if (fireT > .6) sl = 0; } else if (ud.meta.boltAction) { sl = seg(fireT, .45, .58) * (1 - seg(fireT, .66, .80)); if (fireT < .9) { const k = seg(fireT, .28, .42) * (1 - seg(fireT, .80, .95)); ro = V(.052 * k, .058 * k, .044 * k + sl * tv); rz += -.10 * k; rx += .03 * k; } } else if (fireT < .09) sl = Math.sin(fireT / .09 * Math.PI) ** .7;
       let slideNode = ud.meta.slide;
       if (rl) {
         rl.t += dt; const x = rl.t / rl.d; if (x >= 1) rl = null; else {
@@ -244,7 +248,7 @@ export async function createViewModel(opts = {}) {
           } else {
             const M0 = poses.mag || poses.hold, down = pistOff(x);
             if (x < .13) lp = [poses.hold, M0, seg(x, .03, .12)]; else if (x < .56) { lp = [M0, null, 0]; mag = down; lo = V(down[0], down[1], down[2]); } else if (x < .84) { lp = [M0, poses.rack, seg(x, .57, .67)]; const k = seg(x, .69, .745) * (1 - seg(x, .765, .785)); sl = Math.max(sl, k); lo = V(0, 0, k * tv); if (x < .67) lo = null; } else lp = [poses.rack, poses.hold, seg(x, .82, .93)];
-            const bump = Math.exp(-(((x - .545) / .018) ** 2)); rig.position.y += .009 * bump; rx += .02 * bump; if (ud.meta.charge && ud.meta.slide === 'bolt' && x > .6) nodeOff('charge', 0, 0, sl * tv); if (ud.meta.boltAction && x > .56) { ro = V(.036 * k01(x), .040 * k01(x), .030 * k01(x) + sl * tv); lp = [M0, poses.hold, seg(x, .57, .70)]; lo = null; }
+            const bump = Math.exp(-(((x - .545) / .018) ** 2)); rig.position.y += .009 * bump; rx += .02 * bump; if (ud.meta.charge && ud.meta.slide === 'bolt' && x > .6) nodeOff('charge', 0, 0, sl * tv); if (ud.meta.boltAction && x > .56) { ro = V(.052 * k01(x), .058 * k01(x), .044 * k01(x) + sl * tv); lp = [M0, poses.hold, seg(x, .57, .70)]; lo = null; }
           }
         }
       }
@@ -252,7 +256,7 @@ export async function createViewModel(opts = {}) {
       if (ud.magNode) { nodeOff('mag', mag[0], mag[1], mag[2]); ud.magNode.visible = !mag[3]; }
       rig.quaternion.setFromEuler(E1.set(rx, ry, rz)); // rotate about the shoulder pocket rather than the grip
       if (ud.meta.pump && !rl) lo = V(0, 0, sl * tv); else if (ud.meta.pump && rl && rl.t / rl.d > .81) lo = V(0, 0, sl * tv);
-      if (poses.right) { apply(R, poses.right, null, 0, ro); apply(L, lp[0], lp[1], lp[2], lo); if (ro && ro.lengthSq() > 1e-6) R.o.rotateY(-.5 * Math.min(1, ro.y / .04)); const pull = Math.max(0, 1 - Math.abs(fireT - .02) / .07); R.b[CH.i[1]].quaternion.multiply(Q1.setFromAxisAngle(X, R.fs.i * .16 * pull)); if (rl) R.b[CH.i[0]].quaternion.slerp(R.rest[CH.i[0]], .35); if (ud.nodes.trigger) ud.nodes.trigger.position.z = .003 * pull; }
+      if (poses.right) { apply(R, poses.right, null, 0, ro); apply(L, lp[0], lp[1], lp[2], lo); const pull = Math.max(0, 1 - Math.abs(fireT - .02) / .07); R.b[CH.i[1]].quaternion.multiply(Q1.setFromAxisAngle(X, R.fs.i * .16 * pull)); if (rl) R.b[CH.i[0]].quaternion.slerp(R.rest[CH.i[0]], .35); if (ud.nodes.trigger) ud.nodes.trigger.position.z = .003 * pull; }
       const cut = CUT[id]; cap.visible = false; NEAR.value = .03; if (cut && e > .02) { const d = -(rig.position.z + cut[0]); NEAR.value = Math.max(.03, d * ss(e, .02, .7)); if (e > .7) { cap.visible = true; cap.position.set(0, cut[1], cut[0] - .001); cap.scale.set(cut[2], cut[3], 1); } }
       // scope picture replaces the tube when the eye is behind the ocular
       const sc = ud.optic === 'scope' && e > .9; scope.visible = sc; rig.visible = !sc; slv.left.visible = slv.right.visible = !sc; if (sc) { const u = scope.material.uniforms; u.a.value = aspect; u.o.value = ss(e, .9, .985); u.sh.value.set(-sp.y * 2 - sway.y * 3, -sp.p * 2.5 - sway.x * 3 - sp.z * 2); }
@@ -265,5 +269,5 @@ export async function createViewModel(opts = {}) {
     if (x < .15) return [0, 0, 0, 0]; if (x < .34) { const k = seg(x, .15, .33), a = Math.min(1, k * 2.2); return [-.05 * k * k, -.085 * a - .115 * k * k, .05 * k + .02 * a * (id === 'pistol' ? 1 : 0), x > .325 ? 1 : 0]; }
     const k = 1 - seg(x, .35, .545), a = Math.min(1, k * 2.2); return [-.05 * k * k, -.085 * a - .115 * k * k, .05 * k + .02 * a * (id === 'pistol' ? 1 : 0), 0];
   }
-  prep(object); api.setGloves('black', { watch: true }); api.setUniform('olive'); return api;
+  object.userData.api = api; prep(object); api.setGloves('black', { watch: true }); api.setUniform('olive'); return api;
 }

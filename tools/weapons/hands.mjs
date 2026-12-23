@@ -1,5 +1,6 @@
 import {NodeIO} from '@gltf-transform/core';import fs from 'fs';
-const S='/tmp/claude-0/s/062537431769/scratchpad/hands/n/package/dist/profiles/generic-hand/';const io=new NodeIO();
+const S=process.env.HANDS_SRC; // unpacked @webxr-input-profiles/assets/dist/profiles/generic-hand/
+const io=new NodeIO();
 for(const side of ['right','left']){const d=await io.read(S+side+'.glb');const p=d.getRoot().listMeshes()[0].listPrimitives()[0];
  const g=(n)=>p.getAttribute(n);const P=g('POSITION'),J=g('JOINTS_0'),W=g('WEIGHTS_0'),I=p.getIndices();const joints=d.getRoot().listSkins()[0].listJoints();const nm=joints.map(j=>j.getName()),jp=joints.map(j=>j.getTranslation());
  // weld by position

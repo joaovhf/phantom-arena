@@ -19,7 +19,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const BACK = '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';
 const DIFF = ['Muito fácil', 'Fácil', 'Normal', 'Difícil', 'Muito difícil'];
 const app = window.__app = { caps: {}, cfg: { mode: 'survival', difficulty: 1, timeLimit: 300 }, multi: false, screen: 'boot' };
-let toastT; export const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); };
+let toastT; export const toast = m => { const t = $('#toast'), ov = $('#overlay'); (ov.hidden ? document.body : ov).append(t); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); };
 app.toast = toast;
 
 /* ---------- renderizador único ---------- */
@@ -56,7 +56,7 @@ const S = {
     return `<div class="page">${head('Sala', 'leave')}<div class="two"><div><div class="qr"><div id="qr"></div><div><small class="note">Código</small><br><b>${app.code}</b></div></div>
     <div class="cta" style="margin-top:8px"><button class="btn" data-act="share">Enviar convite</button></div><p class="note">Todos no mesmo ambiente e, de preferência, na mesma rede Wi‑Fi.</p></div><div>
     <p class="lab" style="margin-top:0">${MODES[app.cfg.mode].name}, ${DIFF[app.cfg.difficulty].toLowerCase()}</p>
-    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + p.team + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? 'alinhado' : 'falta alinhar'}</span></small></div>`).join('')}</div>
+    <div class="rows">${(L?.players || []).map(p => `<div class="row"><b>${esc(p.name)}${p.id === app.id ? ' (você)' : ''}</b><small>${tm ? 'Equipe ' + esc(p.team) + ', ' : ''}<span class="${p.calib?.ok ? 'ok' : 'no'}">${!p.conn ? 'sem sinal' : p.calib?.ok ? 'alinhado' : p.calib?.err > .2 ? `desalinhado ${Math.round(p.calib.err * 100)} cm` : 'falta alinhar'}</span></small></div>`).join('')}</div>
     ${tm ? `<p class="lab">Sua equipe</p>${seg('team', [['A', 'Equipe A'], ['B', 'Equipe B']], me?.team)}` : ''}
     ${host ? `<p class="lab">Ambiente</p><div class="rows"><div class="row"><b>${L?.hasMap ? 'Mapeado' : 'Ainda não mapeado'}</b><small>${L?.hasMap ? app.host.map.walls.length + ' paredes, ' + app.host.map.boxes.length + ' objetos' : 'sem mapa, não há paredes virtuais'}</small></div></div>` : ''}
     <div class="cta"><button class="btn ${ok ? '' : 'pri'}" data-act="calib">${ok ? 'Refazer alinhamento' : host ? 'Alinhar e mapear o ambiente' : 'Alinhar meu aparelho'}</button>
@@ -121,6 +121,7 @@ ui.addEventListener('click', e => {
     save(); app.go(app.screen);
   }
 });
+addEventListener('pointerdown', () => app.audio?.unlock(), true); // o iOS suspende o som após ligações e troca de aplicativo
 const guard = f => async b => { if (app.busy) return; app.busy = true; try { await f(b); } catch (e) { console.error(e); toast(e.message || 'Algo deu errado. Tente de novo.'); if (app.session && !app.game) exitAR(); } finally { app.busy = false; } };
 const ACT = {
   equip() { P.loadout[app.aw === 'pistol' ? 'secondary' : 'primary'] = app.aw; save(); app.go('armory'); },
@@ -136,19 +137,26 @@ const ACT = {
     await c.connect(); attach(c); app.go('lobby');
   }),
   async share() { const u = inviteUrl(), t = `Entre na minha partida do Phantom Arena. Código: ${app.code}`; try { if (navigator.share) await navigator.share({ title: 'Phantom Arena', text: t, url: u }); else { await navigator.clipboard.writeText(u); toast('Link copiado'); } } catch { } },
-  calib: guard(async () => { if (!app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião marcar os pontos A e B.'); await enterAR(P.settings.tracking); await flow(); }),
+  calib: guard(async () => { if (!app.host && !app.lob?.ref) throw new Error('Aguarde o anfitrião marcar os pontos A e B.'); await enterAR(P.settings.tracking); if (!app.link) return exitAR(); await flow(); }),
   start() { app.host.setCfg(app.cfg); app.host.start(); },
 };
 
 /* ---------- sessão / protocolo ---------- */
-const hello = () => app.link.send({ k: 'hello', token: P.session, name: P.name || 'Operador', level: level(), loadout: P.loadout });
+const hello = () => app.link.send({ k: 'hello', token: P.session, name: P.name || 'Operador', level: level(), loadout: P.loadout, calib: app.calib || null });
+function setCalib(c) { app.calib = c; app.link?.send({ k: 'me', calib: c || { ok: false } }); }
+// nada que venha da rede é usado sem conferência de tipo
+function okCfg(c) { const o = {}, n = (k, a, b) => { if (Number.isFinite(c?.[k])) o[k] = Math.max(a, Math.min(b, c[k])); }; if (typeof c?.mode === 'string' && Object.hasOwn(MODES, c.mode)) o.mode = c.mode; n('difficulty', 0, 4); n('timeLimit', 30, 3600); n('bots', 0, 8); return o; }
 function attach(link) { app.link = link; link.onMessage = onMsg; hello(); }
 function onMsg(m) {
   switch (m.k) {
-    case 'welcome': app.id = m.id; Object.assign(app.cfg, m.cfg); app.map = m.map; app.ref = m.ref; if (app.game) app.game.myId = m.id; break;
-    case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, m.cfg); redraw('lobby'); app.flow?.onLobby(m); break;
+    case 'welcome': app.id = m.id; Object.assign(app.cfg, okCfg(m.cfg)); app.map = m.map; app.ref = m.ref;
+      if (app.game) { // voltou depois que a partida acabou: mostra o resultado ou retorna à sala
+        app.game.myId = m.id; if (m.phase === 'ended' && m.result) { if (!app.shown) result(m.result); } else if (m.phase === 'lobby') { stopGame(); sheet.innerHTML = ''; app.flow?.waiting(); }
+      } break;
+    case 'away': if (app.game) app.game.away = !!m.on; break;
+    case 'lobby': app.lob = m; app.ref = m.ref; if (!app.host) Object.assign(app.cfg, okCfg(m.cfg)); redraw('lobby'); app.flow?.onLobby(m); break;
     case 'map': app.map = m.map; app.flow?.setMap(m.map); break;
-    case 'start': app.map = m.map; Object.assign(app.cfg, m.cfg); if (app.session) play(); else toast('A partida começou. Alinhe o aparelho para entrar.'); break;
+    case 'start': app.map = m.map; Object.assign(app.cfg, okCfg(m.cfg)); if (app.session && app.calib) play(); else toast('A partida começou. Alinhe o aparelho para entrar.'); break;
     case 'full': toast('A sala está cheia (8 jogadores).'); endAll(); break;
     case 'closed': toast('O anfitrião encerrou a sala.'); endAll(); break;
     case 'result': result(m.r); break;
@@ -174,9 +182,10 @@ async function enterAR(kind) {
   try { app.flow = new ARFlow(app, kind); await app.flow.open(); } catch (e) { app.session = null; exitAR(); throw e; }
 }
 async function flow() {
-  const cal = await app.flow.calibrate(); if (!cal) return exitAR();
-  app.link?.send({ k: 'me', calib: cal });
-  if (app.host) { const map = await app.flow.map(app.host.map); if (map) app.host.setMap(map); if (!app.session) return; }
+  const F = app.flow, ref = app.ref?.ref || 0; if (!F) return; setCalib(null);
+  const cal = await F.calibrate(); if (app.flow !== F || app.game) return; if (!cal) return exitAR();
+  setCalib({ ...cal, ref });
+  if (app.host) { const map = await app.flow.map(app.host.map); if (app.flow !== F || !app.host) return; if (map) app.host.setMap(map); }
   if (app.multi) app.host?.phase === 'live' || app.lob?.phase === 'live' ? play() : app.flow.waiting(); 
 }
 async function solo(kind) {
@@ -185,21 +194,22 @@ async function solo(kind) {
   await flow(); if (app.session) app.host.start();
 }
 function exitAR() {
-  stopGame(); try { app.session?.stop(); } catch (e) { console.error(e); } app.flow?.dispose(); app.flow = app.session = null; sheet.innerHTML = ''; $('#overlay').hidden = true;
+  stopGame(); app.wl?.release?.()?.catch?.(() => { }); app.wl = null; if (app.calib) setCalib(null); try { app.session?.stop(); } catch (e) { console.error(e); } app.flow?.dispose(); app.flow = app.session = null; sheet.innerHTML = ''; $('#overlay').hidden = true;
   renderer.setAnimationLoop(null); fit(); loopOn(); if (!app.multi) { app.host = app.link = null; } app.go(app.multi && app.link ? 'lobby' : app.multi ? 'home' : 'solo');
 }
 app.exitAR = exitAR; app.recal = guard(flow);
 function leave() { app.link?.send({ k: 'bye' }); app.host?.close(); const l = app.link; setTimeout(() => l?.close?.(), 200); app.link = app.host = app.lob = app.map = null; app.multi = false; }
 function endAll() { const s = app.session; app.link?.close?.(); app.host?.close(); app.link = app.host = app.lob = app.map = null; app.multi = false; if (s) exitAR(); app.go('home'); }
-function stopGame() { if (!app.game) return; app.game.dispose(); app.session?.detachViewModel(app.vm.object); app.fx = null; app.game = null; $('#hud').hidden = true; app.stage?.clear(); }
+function stopGame() { if (!app.game) return; app.offSt?.(); app.offSt = null; app.game.dispose(); app.fx?.dispose?.(); app.session?.detachViewModel(app.vm.object); app.fx = null; app.game = null; $('#hud').hidden = true; app.stage?.clear(); }
 function play() {
   stopGame(); app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
   s.setWorldMap(app.map); s.setOccluderDebug(P.settings.occDebug); $('#hud').hidden = false;
-  const l = P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform); s.attachViewModel(app.vm.object);
+  const l = P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
+  app.vm.setWeapon(l.secondary, l.custom[l.secondary] || {}, { instant: true }); // prepara a segunda arma na carga, não na primeira troca
   app.fx ||= createFX(s.arenaRoot, s.camera); app.audio.volume = P.settings.volume;
   app.game = new Game({ session: s, camera: s.camera, link: app.link, host: app.host, multi: app.multi, myId: app.id, cfg: { ...app.cfg }, map: app.map, audio: app.audio, vm: app.vm, fx: app.fx, loadout: l, settings: P.settings, onMenu: menu, onFps: tune });
-  if (portrait.matches) app.game.setPause(true, 'tracking'); app.t0 = Date.now(); s.onState(st => { const off = st === 'lost' || portrait.matches; if (app.game && app.game.lost !== off) app.game.setPause(off, 'tracking'); });
-  try { navigator.wakeLock?.request('screen').then(w => app.wl = w).catch(() => { }); } catch { }
+  if (portrait.matches) app.game.setPause(true, 'tracking'); app.t0 = Date.now(); app.offSt = s.onState(st => { const off = st === 'lost' || portrait.matches; if (app.game && app.game.lost !== off) app.game.setPause(off, 'tracking'); });
+  if (!app.wl || app.wl.released) try { navigator.wakeLock?.request('screen').then(w => app.wl = w).catch(() => { }); } catch { }
 }
 /* qualidade dinâmica: baixa a resolução antes de deixar cair a fluidez */
 let slow = 0, fast = 0;
@@ -211,12 +221,12 @@ function tune(fps) {
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">Encerrar e desligar a câmera</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Você não pode ser atingido por alguns segundos.' : 'A partida está parada.'}</p><button class="btn pri" id="m1">Continuar</button><button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };
 }
 function result(r) {
-  const g = app.game; if (!g) return; g.trigger = false; const rec = record({ mode: app.cfg.mode, result: r, me: app.id, multi: app.multi, wave: g.wave, local: g.local, dur: (Date.now() - app.t0) / 1000 }), me = rec.row;
+  const g = app.game; if (!g || !Array.isArray(r?.players)) return; app.shown = true; g.trigger = false; const rec = record({ mode: app.cfg.mode, result: r, me: app.id, multi: app.multi, wave: g.wave, local: g.local, dur: (Date.now() - app.t0) / 1000 }), me = rec.row;
   const list = [...(r.players || [])].sort((a, b) => (b.score || 0) - (a.score || 0) || b.kills - a.kills); app.lastResult = r;
   $('#hud').hidden = true; sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>${rec.won ? 'Vitória' : app.cfg.mode === 'survival' ? `Você chegou à onda ${g.wave || 1}` : r.winner ? 'Derrota' : 'Fim da partida'}</h2>
     <div class="rows">${list.map(p => `<div class="row"><b>${esc(p.name || g.names[p.id] || p.id)}${app.cfg.mode === 'team' && p.team ? ', equipe ' + esc(p.team) : ''}</b><small>${p.kills | 0} elim., ${p.deaths | 0} baixas</small></div>`).join('')}</div>
@@ -226,7 +236,7 @@ function result(r) {
   $('#r2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { leave(); exitAR(); app.go('home'); } else exitAR(); };
 }
 addEventListener('pagehide', () => { app.host?.net?.broadcast({ k: 'closed' }); });
-document.addEventListener('visibilitychange', () => { if (!app.game) return; if (document.hidden) app.game.setPause(true, 'tracking'); else if (app.session.state !== 'lost' && !portrait.matches) app.game.setPause(false, 'tracking'); });
+document.addEventListener('visibilitychange', () => { app.audio?.unlock?.(); if (app.multi && app.host) app.host.away(document.hidden); if (!app.game) return; if (document.hidden) app.game.setPause(true, 'tracking'); else if (app.session.state !== 'lost' && !portrait.matches) app.game.setPause(false, 'tracking'); });
 
 /* ---------- carga ---------- */
 (async () => {

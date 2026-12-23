@@ -127,7 +127,7 @@ export class Calibrator {
     const near = this._buf.filter((b) => b.p.distanceTo(h.p) < 0.12), p = h.p.clone(); if (near.length > 2) { p.set(0, 0, 0); for (const b of near) p.add(b.p); p.divideScalar(near.length); }
     const jitter = near.length > 2 ? Math.sqrt(near.reduce((a, b) => a + b.p.distanceToSquared(p), 0) / near.length) : 0;
     if (jitter > 0.05) return { ok: false, error: 'Segure o celular mais firme e toque de novo.' };
-    if (this.points.length === 1) { const d = Math.hypot(p.x - this.points[0].x, p.z - this.points[0].z); if (d < 1) return { ok: false, error: `Os pontos A e B precisam estar a pelo menos 1 m um do outro (agora: ${d.toFixed(2)} m).`, distance: d }; }
+    if (this.points.length === 1) { const d = Math.hypot(p.x - this.points[0].x, p.z - this.points[0].z); if (d < 1.5) return { ok: false, error: `Os pontos A e B precisam estar a pelo menos 1,5 m um do outro (agora: ${d.toFixed(2)} m).`, distance: d }; }
     this.points.push(p); if (this.points.length === 1) return { ok: true, point: 'A', jitter };
     this._finishPoints(jitter); return { ok: true, point: 'B', distance: this.result.distance, jitter, result: this.result };
   }
@@ -143,11 +143,19 @@ export class Calibrator {
   compareDistance(hostDistance) {
     const r = this.result; if (r?.method !== 'points' || !(hostDistance > 0)) return null;
     const mine = r.distance, k = hostDistance / mine, errorPct = Math.abs(k - 1) * 100; let corrected = false; const S = this.session;
-    if (errorPct > 1.5 && (S.kind === 'slam' || S.kind === 'gyro')) {
+    if (errorPct > 1.5 && (S.kind === 'slam' || (S.kind === 'gyro' && errorPct < 20))) { // no giroscópio a escala é a altura do celular: diferença grande é ponto errado
       const foot = new THREE.Vector3(S.camera.position.x, S.floorY, S.camera.position.z), old = S.trackingScale;
       if (S.setTrackingScale(old * k)) { this.points.forEach((p) => (S.kind === 'slam' ? p.multiplyScalar(k) : p.sub(foot).multiplyScalar(k).add(foot))); this._buf = []; this._finishPoints(r.jitter); corrected = true; }
     }
-    return { ratio: k, errorPct, corrected, ok: corrected ? errorPct < 60 : errorPct < 6, quality: errorPct < 3 ? 'ótima' : errorPct < 6 || corrected ? 'aceitável' : 'ruim' };
+    return { ratio: k, errorPct, corrected, ok: corrected ? errorPct < 60 : errorPct < 5, quality: errorPct < 3 ? 'ótima' : errorPct < 6 || corrected ? 'aceitável' : 'ruim' };
+  }
+
+  /** Third physical point: position of the reticle in the arena frame, [x, z] averaged over 0.35 s. */
+  checkPoint() {
+    const h = this.session.floorHit(), S = this.session; if (!h) return { ok: false, error: 'Aponte a mira para o chão.' };
+    if (S.state === 'init' || S.state === 'lost') return { ok: false, error: 'Rastreamento perdido. Mova o celular devagar.' };
+    const near = this._buf.filter((b) => b.p.distanceTo(h.p) < 0.12), p = new THREE.Vector3(); if (near.length > 2) { for (const b of near) p.add(b.p); p.divideScalar(near.length); } else p.copy(h.p);
+    p.applyMatrix4(this.result.matrix.clone().invert()); return { ok: true, c: [p.x, p.z] };
   }
 
   // ---- (b) marker ----

@@ -1,9 +1,10 @@
 // Servidor da partida. Roda no aparelho anfitrião (ou localmente no modo solo).
 // Autoridade única sobre vida, munição, acertos, pontuação e bots: os clientes só enviam pose e intenções.
+import { WEAPONS } from './sim/weapons.js';
 import { createMatch } from './sim/match.js';
 export const EMPTY_MAP = { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
 export const TEAM_MODES = new Set(['team']);
-const STEP = 1 / 30, MAX_PLAYERS = 8;
+const STEP = 1 / 30, MAX_PLAYERS = 8, ALIGN_TOL = 0.2; // m: desvio máximo no ponto de conferência C
 const r3 = (_, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
 const slim = o => JSON.parse(JSON.stringify(o, r3));
 const str = (s, n) => String(s ?? '').replace(/[<>&"'\u0000-\u001f]/g, '').trim().slice(0, n);
@@ -11,9 +12,10 @@ const num = v => typeof v === 'number' && isFinite(v);
 const vec = (a, n) => Array.isArray(a) && a.length === n && a.every(num);
 const okId = v => typeof v === 'string' && /^[\w-]{1,32}$/.test(v) ? v : undefined;
 
+const gun = v => typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : undefined;
 function cleanLoadout(l) {
-  const o = { primary: okId(l?.primary), secondary: okId(l?.secondary), gloves: okId(l?.gloves), uniform: okId(l?.uniform), custom: {} };
-  for (const [w, c] of Object.entries(l?.custom || {}).slice(0, 12)) if (okId(w)) {
+  const o = { primary: gun(l?.primary), secondary: gun(l?.secondary), gloves: okId(l?.gloves), uniform: okId(l?.uniform), custom: {} };
+  for (const [w, c] of Object.entries(l?.custom || {}).slice(0, 12)) if (Object.hasOwn(WEAPONS, w)) {
     o.custom[w] = {}; for (const k of ['optic', 'grip', 'mag', 'finish']) if (okId(c?.[k])) o.custom[w][k] = c[k];
   }
   return o;
@@ -57,20 +59,32 @@ export class HostServer {
     const p = this.roster.get(this.byNet.get(nid)); if (!p) return;
     if (m.k === 'in') { const i = cleanInput(m.m); if (i && this.match) this.match.input(p.id, i); return; }
     if (m.k === 'me') {
+      const now = performance.now(); if (now - (p.meT || -1e4) > 1000) { p.meT = now; p.meN = 0; } if (++p.meN > 20) return;
       if (m.team === 'A' || m.team === 'B') if (this.phase === 'lobby') p.team = m.team;
       if (m.loadout && this.phase === 'lobby') p.loadout = cleanLoadout(m.loadout);
-      if (m.calib) p.calib = { ok: !!m.calib.ok, dist: num(m.calib.dist) ? m.calib.dist : null, method: str(m.calib.method, 12), kind: str(m.calib.kind, 8) };
-      if (nid === 'local' && p.calib?.ok) this.ref = p.calib;
+      if (m.calib) this._calib(p, m.calib);
       return this.lobby();
     }
     if (m.k === 'bye') { this._left(nid, true); }
   }
+  /* o anfitrião define a referência; cada convidado só vale se mediu o mesmo ponto C no mesmo lugar */
+  _calib(p, c) {
+    const v = c && { ok: !!c.ok, dist: num(c.dist) ? c.dist : null, method: str(c.method, 12), kind: str(c.kind, 8), c: vec(c.c, 2) ? c.c : null, ref: c.ref | 0 };
+    if (!v) { p.calib = null; return; }
+    if (p.netId === 'local') { if (v.ok) { v.ref = (this.ref?.ref || 0) + 1; this.ref = v; } } else if (v.ok) this._check(v);
+    p.calib = v; if (p.netId === 'local' && v.ok) for (const q of this.roster.values()) if (q !== p && q.calib?.ok) this._check(q.calib);
+  }
+  _check(v) {
+    const R = this.ref; v.err = R?.c && v.c ? Math.hypot(v.c[0] - R.c[0], v.c[1] - R.c[1]) : null;
+    if (!R || v.ref !== R.ref || (v.method === 'sim') !== (R.method === 'sim') || (R.c && !(v.err <= ALIGN_TOL))) v.ok = false;
+  }
   _hello(nid, m) {
     const token = str(m.token, 40); if (token.length < 8) return;
+    const cur = this.roster.get(this.byNet.get(nid)); if (cur && cur.token !== token) return; // uma conexão, um jogador
     let p = [...this.roster.values()].find(x => x.token === token);
     if (p) { // reconexão: mesmo jogador, vida e pontuação preservadas
       if (p.netId !== nid) { this.byNet.delete(p.netId); if (p.netId !== 'local') this.net?.drop(p.netId); }
-      p.netId = nid; p.conn = true; this.byNet.set(nid, p.id); this.match?.setConnected(p.id, true);
+      const back = p.netId !== nid || !p.conn; p.netId = nid; p.conn = true; this.byNet.set(nid, p.id); if (back) this.match?.setConnected(p.id, true);
     } else {
       if (this.roster.size >= MAX_PLAYERS) return this.net?.send(nid, { k: 'full' });
       const a = [...this.roster.values()].filter(x => x.team === 'A').length;
@@ -78,7 +92,8 @@ export class HostServer {
       this.roster.set(p.id, p); this.byNet.set(nid, p.id);
       if (this.match && this.phase === 'live') this.match.addPlayer(this._mp(p));
     }
-    this._to(p, { k: 'welcome', id: p.id, cfg: this.cfg, map: this.map, phase: this.phase, ref: this.ref });
+    if (nid !== 'local') this._calib(p, m.calib || null); // página recarregada volta sem alinhamento
+    this._to(p, { k: 'welcome', id: p.id, cfg: this.cfg, map: this.map, phase: this.phase, ref: this.ref, result: this.phase === 'ended' ? this.last : undefined });
     this.lobby();
   }
   _mp(p) { return { id: p.id, name: p.name, team: TEAM_MODES.has(this.cfg.mode) ? p.team : null, loadout: p.loadout }; }
@@ -116,8 +131,9 @@ export class HostServer {
   finish() {
     if (this.phase !== 'live') return;
     this.phase = 'ended';
-    this._all({ k: 's', s: this.match.snapshot() }); this._all({ k: 'result', r: this.match.result() });
+    this._all({ k: 's', s: this.match.snapshot() }); this.last = this.match.result(); this._all({ k: 'result', r: this.last });
   }
+  away(on) { this._all({ k: 'away', on }); } // anfitrião em segundo plano: a partida fica parada
   toLobby() { this.phase = 'lobby'; this.match = null; for (const p of [...this.roster.values()]) if (!p.conn) this.roster.delete(p.id); this._all({ k: 'relobby' }); this.lobby(); }
   close() { this._all({ k: 'closed' }); setTimeout(() => this.net?.close(), 250); }
 }

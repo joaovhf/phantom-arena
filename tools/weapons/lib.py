@@ -1,6 +1,6 @@
 import bpy,bmesh,math,os,sys
 from mathutils import Vector,Matrix
-S=os.environ.get('PA_TMP','/tmp/pa-weapons/')  # scratch; needs a bld/ subfolder
+S=os.environ.get('PA_TMP','/tmp/pa-weapons/')  # scratch; needs a bld/ subfolder; masks and GLBs land there, then gltf-transform meshopt -> assets/weapons
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../assets/weapons/')
 # class: grey base, metalness, tintable, roughness
 C={'alu':(.030,.55,1,.52),'steel':(.035,.9,0,.36),'poly':(.022,0,1,.68),'rub':(.012,0,0,.9),'dark':(.006,.2,0,.8),'bare':(.35,1,0,.3)}
@@ -106,9 +106,6 @@ def grip(y=0,z=0,h=.1,node='body',top=.045,sc=1): # AR style pistol grip; palm a
     for t,ry,rx in[(-.058,.0235,.0150),(-.055,.025,.0162),(-.040,.0235,.0158),(-.018,.0222,.0152),(.0,.0232,.0150),(.016,.0218,.0142),(.028,.0225,.0136),(.040,.026,.013),(top,.028,.0128)]:
         sec.append((y+t*k,z+t,ry*sc,rx*sc,T))
     g=loft(sec,'poly',node,32,2.5)
-    for i in range(4):
-        pass
-    prof([(y-.0225+.024*k*0-.058*k*0,z+.034),(y-.018,z+.034),(y-.0235-.03*k,z-.03),(y-.0275-.03*k,z-.03)],.012,'rub',.0015,node=node)
     # finger-side grooves / texture panels are carried by the stipple normal map; add backstrap ribs
     return g
 def guard(y0,y1,z0,z1,w=.011,th=.0028,mat='alu',node='body'):
@@ -162,8 +159,9 @@ def fsight(y,z,node='irons'): # flip-up front, base sits on rail top z
     box(-.0085,.0085,y-.004,y+.004,z+.003,z+.009,'alu',.0008,node)
 def rsight(y,z,node='irons'):
     box(-.0115,.0115,y-.012,y+.012,z-.004,z+.004,'alu',.0015,node)
-    o=prof([(y-.003,z+.003),(y+.003,z+.003),(y+.002,z+.0265),(y-.002,z+.0265)],.017,'alu',.0012,node=node)
-    cut(o,lathe([(y-.02,.0040),(y+.02,.0040)],z+.0195,seg=20))
+    cz=z+.0195;pts=[(-.0052,z+.003),(.0052,z+.003),(.0052,cz-.0072)]+[(.0078*math.cos(math.radians(t)),cz+.0078*math.sin(math.radians(t))) for t in range(-40,221,20)]+[(-.0052,cz-.0072)]
+    o=xsec(pts,y-.0022,y+.0022,'alu',.0009,node);cut(o,lathe([(y-.02,.0046),(y+.02,.0046)],cz,seg=24))
+    for s in(-1,1): prof([(y-.006,z+.003),(y+.006,z+.003),(y+.003,z+.013),(y-.003,z+.013)],.0025,'alu',.0008,x=s*.0092,node=node)
     pin(y+.004,z+.004,.0032,.027,'steel',node)
 def upper(y0,y1,z,w=.030,h=.034): # AR-like flat-top upper round bore at z
     q=[(-.6,1),(.6,1),(1,.55),(1,-.7),(.8,-1),(-.8,-1),(-1,-.7),(-1,.55)]
@@ -227,7 +225,7 @@ def build(out,meta,lod=.16,size=1024,spp=12):
         t=N('ShaderNodeTexImage');t.image=img;nt.nodes.active=t
     bpy.ops.object.bake(type='EMIT',margin=6)
     img.filepath_raw=S+'bld/'+out+'_mask.png';img.file_format='PNG';img.save()
-    os.system(f"ffmpeg -v error -y -i {S}bld/{out}_mask.png -q:v 4 {OUT}{out}_mask.jpg")
+    os.system(f"ffmpeg -v error -y -i {S}bld/{out}_mask.png -q:v 4 {S}bld/{out}_mask.jpg")
     for m in bpy.data.materials: m.node_tree.nodes.clear();b=m.node_tree.nodes.new('ShaderNodeBsdfPrincipled');o2=m.node_tree.nodes.new('ShaderNodeOutputMaterial');m.node_tree.links.new(b.outputs[0],o2.inputs[0])
     # lod1
     bpy.ops.object.select_all(action='DESELECT');D=[]

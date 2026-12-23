@@ -21,7 +21,7 @@ Mangas, punhos, relógio, protetores e texturas das luvas são gerados por códi
 
 Tiros: **The Free Firearm Sound Library**, Ben Jaszczak, Brian Nelson, Kevin Heras e Matthew Nanney.
 Fonte: https://opengameart.org/content/the-free-firearm-sound-library . Licença: **CC0 1.0**. Evidência: campo de licença "CC0" e o texto da página "Our team holds CC0 NO RIGHTS RESERVED for this library. It may be used without royalty or credit".
-Arquivos baixados pelo espelho https://github.com/petroulacl/fps-asset-kit (`sfx/firearm_sfx/Prepared SFX Library/`).
+Arquivos baixados pelo espelho https://github.com/petroulacl/fps-asset-kit (`sfx/firearm_sfx/Prepared SFX Library/`). Os 7 arquivos usados têm CRC32 idêntico aos do pacote original `Prepared SFX Library.7z` do OpenGameArt (conferido).
 
 | Arquivo | Gravação original |
 |---|---|
@@ -33,7 +33,7 @@ Arquivos baixados pelo espelho https://github.com/petroulacl/fps-asset-kit (`sfx
 | `shotgun.mp3` | `Nova/O_17P.wav` |
 | `lmg.mp3` | `SKS/U_19P.wav` |
 
-Passos `step1.mp3` a `step4.mp3`: **Fantozzi's Footsteps**, Fantozzi (enviado por qubodup), `Fantozzi-StoneL1`, `StoneR1`, `StoneL2`, `StoneR2`. Fonte: https://opengameart.org/content/fantozzis-footsteps-grasssand-stone , originais em http://www.freesound.org/people/Fantozzi/packs/10338/ . Licença: **CC0 1.0** (campo de licença e descrição da página). Mesmo espelho.
+Passos `step1.mp3` a `step4.mp3`: **Fantozzi's Footsteps**, Fantozzi (enviado por qubodup), `Fantozzi-StoneL1`, `StoneR1`, `StoneL2`, `StoneR2`. Fonte: https://opengameart.org/content/fantozzis-footsteps-grasssand-stone , originais em http://www.freesound.org/people/Fantozzi/packs/10338/ . Licença: **CC0 1.0** (campo de licença e descrição da página). Mesmo espelho; CRC32 idêntico ao do `Fantozzi-footsteps.7z` original (conferido).
 
 Alterações: corte de um disparo, mono, normalização, MP3. Os demais sons (recarga, interface, rádio, impactos) são sintetizados em `js/art/audio.js`.
 

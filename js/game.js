@@ -56,7 +56,7 @@ export class Game {
   /* ---- rede ---- */
   onMsg(m) {
     if (m.k === 's') {
-      const s = m.s, t = this.now, o = t - s.t;
+      const s = m.s, t = this.now, o = t - s.t; this.snapT = t;
       if (this.snaps.length && s.t <= this.snaps.at(-1).t) return;
       // o relógio remoto é seguido pelo menor atraso observado, com lenta correção
       this.off = this.off === null || o < this.off ? o : this.off + (o - this.off) * 0.02;
@@ -117,7 +117,7 @@ export class Game {
   aim(d) { E1.set(this.rec.p, this.rec.y, 0); Q1.fromArray(this.pose.q).multiply(Q2.setFromEuler(E1)); return d.set(0, 0, -1).applyQuaternion(Q1); }
   tryFire() {
     const m = this.me, w = this.w;
-    if (!m?.alive || this.last.phase !== 'live' || m.paused || this.lost || this.ownPause || m.reload || this.now < this.busy) return;
+    if (!m?.alive || this.last.phase !== 'live' || this.cut || m.paused || this.lost || this.ownPause || m.reload || this.now < this.busy) return;
     if (!w.auto && !this.fresh) return;
     if (this.now - this.lastShot < 60 / w.rpm) return;
     this.fresh = false;
@@ -139,7 +139,7 @@ export class Game {
       Q1.fromArray(this.pose.q).invert().premultiply(Q2.fromArray(pose.q)); this.ang = [Q1.x * 2 / dt, Q1.y * 2 / dt];
       if (v < 30) this.speed = lerp(this.speed, v, Math.min(1, dt * 3)); this.pose = pose;
     }
-    if ((this.poseT += dt) > 1 / 15) { this.poseT = 0; this.send({ t: 'pose', p: this.pose.p, q: this.pose.q }, false); }
+    if ((this.poseT += dt) > 1 / 31) { this.poseT = 0; this.send({ t: 'pose', p: this.pose.p, q: this.pose.q }, false); }
     if (this.last) { this.interp(dt); if (this.trigger) this.tryFire(); }
     const rc = (this.w.recoil?.recover || 8) * dt; if (this.now - this.lastShot > .07) { this.rec.p *= Math.max(0, 1 - rc); this.rec.y *= Math.max(0, 1 - rc); }
     // aproximação: segue a subida da arma até a mira; lunetas fortes trocam a arma pela ocular
@@ -147,6 +147,10 @@ export class Game {
     if (this.scoped !== sc) { this.scoped = sc; this.hud.classList.toggle('scope', sc); }
     if (this.gunHid !== hide) { this.gunHid = hide; this.vm.object.visible = !hide; } this.zoom.set(z);
     this.vm.update(dt, { moveSpeed: Math.min(2, this.speed), angVel: this.ang }); this.fx.update(dt); this.audio.setListener(this.pose.p, this.pose.q);
+    if (this.multi && !this.host) { // sem estado novo do anfitrião: avisa e bloqueia o disparo até voltar
+      const q = this.now - (this.snapT ?? this.now) > 1.5 && this.last?.phase !== 'ended'; if (q !== this.cut) { this.cut = q; $('#netl').hidden = !q; if (q) this.trigger = false; }
+      if (q) this.set('netm', this.away ? 'O anfitrião saiu do jogo por um momento. A partida está parada.' : 'Tentando reconectar. Fique perto do anfitrião e na mesma rede.');
+    }
     this.hudFrame(dt);
   }
   interp(dt) {
@@ -198,9 +202,9 @@ export class Game {
     for (const x of this.last.players) {
       if (x.id === this.myId || !x.p || !x.alive) continue;
       // posição mais recente + velocidade estimada, para o marcador não ficar atrasado em relação à pessoa real
-      const k = (this.pk ||= new Map()), age = clamp(this.now - this.off - this.last.t, 0, .25); let e = k.get(x.id);
-      if (!e) k.set(x.id, e = { p: x.p, t: this.last.t, v: [0, 0, 0] });
-      if (this.last.t > e.t) { const q = this.last.t - e.t; e.v = e.v.map((v, i) => lerp(v, clamp((x.p[i] - e.p[i]) / q, -2.5, 2.5), .5)); e.p = x.p; e.t = this.last.t; }
+      const k = (this.pk ||= new Map()), pt = x.pt || this.last.t, age = clamp(this.now - this.off - pt, 0, .3); let e = k.get(x.id);
+      if (!e) k.set(x.id, e = { p: x.p, t: pt, v: [0, 0, 0] });
+      if (pt > e.t + .02) { const q = pt - e.t; e.v = e.v.map((v, i) => lerp(v, clamp((x.p[i] - e.p[i]) / q, -2.5, 2.5), .5)); e.p = x.p; e.t = pt; }
       const yaw = E1.setFromQuaternion(Q1.fromArray(x.q || [0, 0, 0, 1])).y, c = e.p.map((v, i) => v + e.v[i] * age);
       // o celular fica à frente do rosto: a cabeça está ~32 cm atrás e ~20 cm acima dele
       const h = [c[0] + Math.sin(yaw) * .32, c[1] + .24, c[2] + Math.cos(yaw) * .32];
@@ -241,7 +245,7 @@ export class Game {
   feed(e) { const d = document.createElement('div'); d.textContent = `${this.names[e.by] || 'Operador'}  ▸  ${this.names[e.target] || 'Inimigo'}${e.head ? '  (cabeça)' : ''}`; if (e.by === this.myId) d.className = 'me'; const f = $('#feed'); f.append(d); if (f.children.length > 4) f.firstChild.remove(); setTimeout(() => d.remove(), 4500); }
   dispose() {
     this.ac.abort(); this.marks.dispose(); this.zoom.dispose(); this.vm.object.visible = true; for (const r of this.bots.values()) r.s.dispose(); this.bots.clear(); this.root.removeFromParent(); this.arcs.forEach(a => a.el.remove());
-    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads', 'scope');
+    for (const i of ['feed', 'xp', 'arcs']) $('#' + i).replaceChildren(); this.set('count', ''); this.set('warn', ''); $('#lost').hidden = $('#netl').hidden = $('#down').hidden = true; $('#hurt').style.opacity = 0; this.hud.classList.remove('low', 'ads', 'scope');
   }
 }
 const NUL = { object: new THREE.Group(), update() { }, dispose() { }, setLOD() { }, hit() { }, die() { }, fire() { }, dead: true };

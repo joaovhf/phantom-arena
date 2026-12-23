@@ -19,7 +19,7 @@ const holeTex = (wood) => tex(128, (g, n) => {
 
 export function createFX(root, camera) {
   const G = new THREE.Group(); G.name = 'fx'; root.add(G);
-  let q = 2, si = 0, di = 0, ci = 0, fi = 0, shi = 0, chi = 0, lightT = 0;
+  let q = 2, si = 0, di = 0, ci = 0, fi = 0, shi = 0, chi = 0, lightT = 0; const eject = [];
   const fl = [flashTex(), flashTex(), flashTex(), flashTex()], sm = [smokeTex(), smokeTex()], hole = { wall: [holeTex(false), holeTex(false)], wood: [holeTex(true)] };
   const light = new THREE.PointLight(0xffb066, 0, 5, 2); G.add(light);
   const mkSprite = (map, blending) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending, transparent: true, depthWrite: false, opacity: 0 })); s.visible = false; G.add(s); return s; };
@@ -41,9 +41,11 @@ export function createFX(root, camera) {
     muzzleFlash(o, weaponId, opt = {}) {
       const p = local(o).clone(), big = { sniper: 1.35, shotgun: 1.45, lmg: 1.1, pistol: .7, smg: .75 }[weaponId] || 1, self = !!opt.self, f = flashes[fi++ % flashes.length], m = f.s.material;
       m.map = fl[Math.random() * 4 | 0]; m.rotation = Math.random() * 6.3; m.opacity = f.o = self ? .85 : 1; m.depthTest = !self; f.s.renderOrder = self ? 60 : 5; f.s.position.copy(p); f.s.scale.setScalar(big * rnd(.8, 1.2) * (self ? .23 : .26)); f.t = 0; f.s.visible = true;
+      if (self) eject.push([{ shotgun: .34, sniper: .55 }[weaponId] || .02, weaponId]); // own casing, timed with the action
       light.position.copy(p); light.intensity = q ? (self ? .22 : 1.5) * big : 0; lightT = .045; const dir = p.clone().sub(eye()).normalize();
       for (let i = 0; i < (self ? 1 : 2); i++) puff(p, (self ? B.copy(dir).multiplyScalar(.5) : B.set(rnd(-.2, .2), .1, rnd(-.2, .2))).add(C.set(rnd(-.08, .08), .12, rnd(-.08, .08))), .05 * big, .34 * big, rnd(.35, .7), 0xb9b6b0, self ? .10 : .2);
     },
+    _eject(id) { const vm = camera.getObjectByName('viewmodel')?.userData.api; if (!vm || vm.weaponId !== id) return; const e = new THREE.Quaternion(), p = vm.getEjectorWorld(new V3(), e); root.getWorldQuaternion(Q); e.premultiply(Q.invert()); api.shell(root.worldToLocal(p), e.clone(), id); },
     tracer(a, b) { const t = tr[di++ % tr.length]; t.a.copy(toV(a)); t.d.copy(toV(b)).sub(t.a); t.L = t.d.length(); if (t.L < .6) return; t.d.divideScalar(t.L); t.x = .2; t.on = t.first = true; },
     impact(p, n, kind) {
       p = toV(p).clone(); n = toV(n || [0, 1, 0]).clone().normalize(); const wood = /mesa|armario|movel|porta/.test(kind || ''), soft = kind === 'sofa', col = wood ? 0x9c7c58 : soft ? 0x8a857c : 0xc9c3b7;
@@ -59,8 +61,9 @@ export function createFX(root, camera) {
     },
     setQuality(n) { q = n; },
     clear() { decals.forEach((d) => (d.visible = false)); puffs.forEach((o) => { o.s.visible = false; }); },
-    dispose() { G.removeFromParent(); },
+    dispose() { G.removeFromParent(); G.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.dispose?.(); }); },
     update(dt) {
+      for (let i = eject.length - 1; i >= 0; i--) if ((eject[i][0] -= dt) <= 0) api._eject(eject.splice(i, 1)[0][1]);
       lightT -= dt; light.intensity = lightT <= 0 ? 0 : light.intensity * .7;
       for (const f of flashes) if (f.s.visible) { f.t += dt; if (f.t > .042) f.s.visible = false; else f.s.material.opacity = f.o * (1 - f.t / .06); }
       for (const o of puffs) if (o.s.visible) { o.t += dt; const k = o.t / o.life; if (k >= 1) { o.s.visible = false; continue; } o.s.position.addScaledVector(o.v, dt); o.v.multiplyScalar(Math.exp(-3.2 * dt)); o.v.y += .12 * dt; o.s.scale.setScalar(o.s0 + (o.s1 - o.s0) * (1 - (1 - k) ** 2)); o.s.material.opacity = o.op * (1 - k) ** 1.6 * Math.min(1, k * 12); o.s.material.rotation += o.spin * dt; }

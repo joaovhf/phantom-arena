@@ -5,7 +5,7 @@ export async function boot(port, { proxy, vp = { width: 667, height: 375 } } = {
   const s = await serve(port), b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], ...(proxy ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}) });
   const base = `http://localhost:${port}/`, ext = new Set(), errs = [];
   const page = async (o = {}) => {
-    const c = o.ctx || await b.newContext({ viewport: o.vp || vp, deviceScaleFactor: 1, hasTouch: true, isMobile: true, locale: 'pt-BR', permissions: o.perm || ['camera', 'accelerometer', 'gyroscope', 'magnetometer'] });
+    const c = o.ctx || await b.newContext({ viewport: o.vp || vp, deviceScaleFactor: 1, hasTouch: true, isMobile: true, ...(o.ua ? { userAgent: o.ua } : {}), locale: 'pt-BR', permissions: o.perm || ['camera', 'accelerometer', 'gyroscope', 'magnetometer'] });
     const p = await c.newPage(); p.setDefaultTimeout(o.to || 9000); if (o.real) { } else { process.env.STUB = 'all'; await stub(p); }
     p.on('request', r => { const u = new URL(r.url()); if (u.hostname && u.hostname !== 'localhost') ext.add(u.hostname); });
     p.on('pageerror', e => { errs.push(e.message); console.log('  [' + (o.name || 'p') + '] ERRO', e.message, (e.stack || '').split('\n')[1]); }); p.on('console', m => m.type() === 'error' && !/favicon/.test(m.text()) && (errs.push(m.text()), console.log('  [' + (o.name || 'p') + '] console', m.text().slice(0, 200))));

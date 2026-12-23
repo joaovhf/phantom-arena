@@ -21,7 +21,7 @@ if (params.get('broker') && location.hostname === 'localhost') BROKERS.splice(0,
 const FORCE = params.get('net');
 const peerOpts = () => {
   const o = { debug: 0 };
-  if (params.get('peer')) { const [h, p] = params.get('peer').split(':'); Object.assign(o, { host: h, port: +p, path: '/', secure: false }); }
+  if (params.get('peer') && location.hostname === 'localhost') { const [h, p] = params.get('peer').split(':'); Object.assign(o, { host: h, port: +p, path: '/', secure: false }); }
   return o;
 };
 
@@ -38,9 +38,10 @@ function unpacker(cb) {
   return m => {
     if (!m || typeof m !== 'object') return;
     if (m.k !== '#') return cb(m);
-    if (!(m.n > 0 && m.n < 64)) return;
+    if (!Number.isInteger(m.n) || m.n < 1 || m.n > 63 || !Number.isInteger(m.i) || m.i < 0 || m.i >= m.n || typeof m.d !== 'string' || m.d.length > LIM || typeof m.id !== 'string' || m.id.length > 32) return;
     let p = parts.get(m.id);
-    if (!p) { if (parts.size > 8) parts.clear(); parts.set(m.id, p = { a: [], c: 0 }); }
+    if (!p) { if (parts.size > 8) parts.clear(); parts.set(m.id, p = { a: new Array(m.n), n: m.n, c: 0 }); }
+    if (p.n !== m.n) return;
     if (p.a[m.i] === undefined) { p.a[m.i] = m.d; p.c++; }
     if (p.c === m.n) { parts.delete(m.id); try { cb(JSON.parse(p.a.join(''))); } catch { } }
   };

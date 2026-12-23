@@ -21,7 +21,9 @@ export class ARFlow {
     s.onState((st, why) => { if (st === 'lost' && why === 'ended' && a.session === s) { a.toast('A sessão da câmera foi encerrada.'); a.exitAR(); } });
   }
   show(h, full) { this.sheet.className = full ? 'full' : ''; this.sheet.innerHTML = `<div class="panel">${h}</div>`; }
-  ask(h, btns, full) { return new Promise(ok => { this.show(h + btns.map(([k, t, c = '']) => `<button class="btn ${c}" data-k="${k}">${t}</button>`).join(''), full); this.sheet.querySelectorAll('[data-k]').forEach(b => b.onclick = () => ok(b.dataset.k)); }); }
+  /* toda espera por toque fica registrada, para ser encerrada se a câmera fechar no meio */
+  pend(f) { if (this.dead) return Promise.resolve(null); return new Promise(ok => { this.res = ok; f(ok); }); }
+  ask(h, btns, full) { return this.pend(ok => { this.show(h + btns.map(([k, t, c = '']) => `<button class="btn ${c}" data-k="${k}">${t}</button>`).join(''), full); this.sheet.querySelectorAll('[data-k]').forEach(b => b.onclick = () => ok(b.dataset.k)); }); }
   reticle(on) { let e = $('.ret'); if (on && !e) { e = document.createElement('div'); e.className = 'ret'; $('#overlay').append(e); } else if (!on) e?.remove(); if (on && !this.ret3) this.ret3 = createReticle?.(); }
   /* ---- alinhamento ---- */
   async calibrate() {
@@ -32,53 +34,70 @@ export class ARFlow {
     if (s.kind === 'gyro') await this.ask('<h3>Modo giroscópio</h3><p>Este aparelho acompanha só a rotação. Fique parado em um ponto durante toda a partida e segure o celular na altura do peito.</p>', [['k', 'Entendi', 'pri']]);
     let how = guest ? ref?.method : null;
     if (!how || how === 'sim') how = await this.ask('<h3>Alinhar com o ambiente</h3><p>Escolha uma referência física. Em grupo, todos precisam usar a mesma.</p>', [['points', 'Dois pontos no chão', 'pri'], ...(c.markerAvailable ? [['marker', 'Marcador impresso ou em outra tela']] : []), ['x', 'Cancelar']]);
-    if (how === 'x') return null;
-    if (how === 'marker' && c.markerAvailable) return this.marker(c);
+    if (how === 'x' || !how) return null;
+    if (how === 'marker' && c.markerAvailable) return this.marker(c, guest ? ref : null);
     if (how === 'marker') a.toast('Este modo não lê o marcador. Use o centro dele como A e o topo como direção B.');
     return this.points(c, guest ? ref : null);
   }
   points(c, ref) {
-    c.reset(); this.reticle(true);
-    return new Promise(ok => {
+    if (this.dead) return null; c.reset(); this.reticle(true);
+    return this.pend(ok => {
       const done = v => { this.tick = null; this.reticle(false); ok(v); };
       const draw = (msg = '') => {
         const n = c.next || 'B';
-        this.show(`<h3>Ponto ${n}: ${n === 'A' ? 'marque a origem' : 'marque a direção'}</h3><p>${n === 'A' ? 'Escolha um detalhe fácil de achar no chão, como o canto de um tapete ou o pé de um batente.' : 'Escolha outro detalhe do chão, a pelo menos 1 m do primeiro. De preferência 2 m ou mais.'} ${ref ? '<b>Use os mesmos pontos do anfitrião.</b>' : ''}</p><p id="live">${msg}</p><button class="btn pri c" id="tap">Marcar ponto ${n}</button><div class="two"><button class="btn c" id="re">Recomeçar</button><button class="btn c" id="no">Cancelar</button></div>`);
+        this.show(`<h3>Ponto ${n}: ${n === 'A' ? 'marque a origem' : 'marque a direção'}</h3><p>${n === 'A' ? 'Escolha um detalhe fácil de achar no chão, como o canto de um tapete ou o pé de um batente.' : 'Escolha outro detalhe do chão, a pelo menos 2 m do primeiro. Quanto mais longe, mais preciso.'} ${ref ? '<b>Use os mesmos pontos do anfitrião.</b>' : ''}</p><p id="live">${msg}</p><button class="btn pri c" id="tap">Marcar ponto ${n}</button><div class="two"><button class="btn c" id="re">Recomeçar</button><button class="btn c" id="no">Cancelar</button></div>`);
         $('#re').onclick = () => { c.reset(); draw(); }; $('#no').onclick = () => done(null);
         $('#tap').onclick = () => {
           const r = c.tapPoint(); if (!r.ok) return draw(r.error); this.app.audio.ui('click'); if (r.point === 'A') return draw();
           let note = `Distância entre A e B: ${m2(r.distance)}.`, q = null;
           if (ref?.dist) { q = c.compareDistance(ref.dist); if (q) note += ` O anfitrião mediu ${m2(ref.dist)}. ${q.corrected ? 'Escala corrigida.' : q.ok ? 'Alinhamento ' + q.quality + '.' : 'A diferença é grande: confira os pontos.'}`; }
-          this.show(`<h3>${q && !q.ok ? 'Confira os pontos' : 'Aparelho alinhado'}</h3><p>${note}</p><button class="btn pri c" id="ok">Continuar</button><button class="btn c" id="re">Refazer</button>`);
-          $('#re').onclick = () => { c.reset(); draw(); }; $('#ok').onclick = () => done({ ok: true, dist: ref?.dist || r.distance, method: 'points', kind: this.s.kind });
+          this.show(`<h3>${q && !q.ok ? 'Confira os pontos' : 'Aparelho alinhado'}</h3><p>${note}</p>${q && !q.ok ? '' : '<button class="btn pri c" id="ok">Continuar</button>'}<button class="btn c" id="re">Refazer</button>`);
+          $('#re').onclick = () => { c.reset(); draw(); }; if ($('#ok')) $('#ok').onclick = () => { const v = { ok: true, dist: r.distance, method: 'points', kind: this.s.kind }; this.app.multi ? this.verify(c, ref, v, () => { c.reset(); draw(); }, done) : done(v); };
         };
       };
       this.tick = () => { const e = $('#live'); if (!e || !$('#tap')) return; if (this.s.state === 'lost' || this.s.state === 'init') e.textContent = 'Mova o celular devagar para os lados, mostrando o chão, até o ambiente ser reconhecido.'; else if (!this.s.floorHit()) e.textContent = 'Aponte a mira para o chão.'; else if (c.points.length === 1) { const d = c.liveDistance(); if (d) e.textContent = 'Distância até A: ' + m2(d); } else e.textContent = 'Chão encontrado.'; };
       draw();
     });
   }
-  async marker(c) {
+  /* ponto C: terceira referência física. Só ela revela A e B trocados ou um ponto marcado no lugar errado */
+  verify(c, ref, v, redo, done) {
+    this.reticle(true);
+    const draw = (msg = '') => {
+      this.show(`<h3>Ponto C: conferência</h3><p>${ref ? 'Mire no mesmo ponto C que o anfitrião marcou. Assim o jogo confirma que os aparelhos estão alinhados.' : 'Escolha um terceiro detalhe no chão, ao lado da linha entre A e B, a pelo menos 1 m dela. Mostre os três pontos aos outros jogadores.'}</p><p id="live">${msg}</p><button class="btn pri c" id="cc">Marcar ponto C</button><button class="btn c" id="re">Refazer A e B</button>`);
+      $('#re').onclick = redo;
+      $('#cc').onclick = () => {
+        const r = c.checkPoint(); if (!r.ok) return draw(r.error);
+        if (!ref) { if (Math.abs(r.c[0]) < .7) return draw('C está quase na linha entre A e B. Escolha um ponto mais para o lado.'); this.app.audio.ui('click'); return done({ ...v, c: r.c }); }
+        const e = ref.c ? Math.hypot(r.c[0] - ref.c[0], r.c[1] - ref.c[1]) : 0, cm = Math.round(e * 100);
+        if (e > .2) { this.show(`<h3>Fora de alinhamento</h3><p>O ponto C ficou a ${cm} cm de onde o anfitrião marcou. ${e > 1 ? 'Confira se A e B não estão trocados.' : 'Marque de novo com o celular firme.'}</p><button class="btn pri c" id="re">Refazer A e B</button><button class="btn c" id="rc">Marcar C de novo</button>`); $('#re').onclick = redo; $('#rc').onclick = () => draw(); return; }
+        this.app.audio.ui('click'); this.app.toast(`Alinhamento conferido: diferença de ${cm} cm.`); done({ ...v, c: r.c });
+      };
+    };
+    draw();
+  }
+  async marker(c, ref) {
     this.show(`<h3>Aponte para o marcador</h3><p>Imprima a página <b>marcador.html</b> em tamanho real ou abra em outra tela com o quadrado preto medindo 15 cm. Deixe no chão ou na parede.</p><p id="live">Procurando</p><button class="btn c" id="no">Cancelar</button>`);
     $('#no').onclick = () => c.stopMarker();
     try {
       const r = await c.startMarker({ id: 0, sizeMm: MARK_MM, onProgress: p => { const e = $('#live'); if (e) e.textContent = p.seen ? `Lendo o marcador: ${p.count} de ${p.need}` : p.hint || 'Procurando'; } });
       await this.ask(`<h3>Aparelho alinhado</h3><p>Marcador lido com variação de ${(r.spread * 100).toFixed(1).replace('.', ',')} cm.</p>`, [['k', 'Continuar', 'pri']]);
-      if (!this.s.caps.sixDof) c.trackMarker(); return { ok: true, dist: null, method: 'marker', kind: this.s.kind };
-    } catch (e) { if (e.code !== 'cancelled') this.app.toast(e.message); return this.calibrate(); }
+      if (this.dead) return null; if (!this.s.caps.sixDof) c.trackMarker(); const v = { ok: true, dist: null, method: 'marker', kind: this.s.kind }; if (!this.app.multi) return v;
+      return this.pend(ok => { const end = x => { this.reticle(false); ok(x); }; this.verify(c, ref, v, () => { this.reticle(false); ok(this.marker(c, ref)); }, end); });
+    } catch (e) { if (this.dead) return null; if (e.code !== 'cancelled') this.app.toast(e.message); return this.calibrate(); }
   }
   /* ---- mapeamento ---- */
   async map(cur) {
     const s = this.s;
-    if (s.kind === 'sim') { const k = await this.ask('<h3>Escolha o ambiente de treino</h3>', [['apartamento', 'Apartamento', 'pri'], ['sala', 'Sala pequena'], ['galpao', 'Galpão'], ['x', 'Voltar']], true); if (k === 'x') { this.app.exitAR(); return null; } const st = { apartamento: [1.2, 1.2], sala: [.9, .1], galpao: [2, 1.4] }[k]; if (s.sim?.p) { s.sim.p[0] = st[0]; s.sim.p[2] = st[1]; } return SAMPLE_MAPS[k]; }
+    if (s.kind === 'sim') { const k = await this.ask('<h3>Escolha o ambiente de treino</h3>', [['apartamento', 'Apartamento', 'pri'], ['sala', 'Sala pequena'], ['galpao', 'Galpão'], ['x', 'Voltar']], true); if (!k) return null; if (k === 'x') { this.app.exitAR(); return null; } const st = { apartamento: [1.2, 1.2], sala: [.9, .1], galpao: [2, 1.4] }[k]; if (s.sim?.p) { s.sim.p[0] = st[0]; s.sim.p[2] = st[1]; } return SAMPLE_MAPS[k]; }
     const saved = P.maps[0];
     const k = await this.ask('<h3>Mapear o ambiente</h3><p>Marque paredes, portas e móveis. É isso que permite aos inimigos se esconder atrás deles e sair pelas portas. Leva cerca de um minuto.</p>', [['new', 'Mapear agora', 'pri'], ...(cur ? [['cur', 'Manter o mapa atual']] : []), ...(saved && !cur ? [['old', 'Usar o último mapa (mesmos pontos A e B)']] : []), ['open', 'Jogar em espaço aberto, sem paredes']]);
-    if (k === 'cur') return cur; if (k === 'open') return { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
+    if (!k) return null; if (k === 'cur') return cur; if (k === 'open') return { v: 1, name: 'Espaço aberto', walls: [], boxes: [], bounds: null };
     return this.edit(k === 'old' ? saved : null);
   }
   edit(base) {
-    const M = this.mapper = new RoomMapper(this.s); if (base) M.fromMap(base); this.reticle(true); let tool = 'wall', kind = 'mesa';
+    if (this.dead) return null; const M = this.mapper = new RoomMapper(this.s); if (base) M.fromMap(base); this.reticle(true); let tool = 'wall', kind = 'mesa';
     const HELP = { wall: 'Mire no encontro da parede com o chão e marque cada canto em sequência.', door: 'Marque um lado da porta e depois o outro, sobre uma parede já mapeada.', box: 'Marque dois cantos da frente do móvel e depois a profundidade.', col: 'Marque a base da coluna.' };
-    return new Promise(ok => {
+    return this.pend(ok => {
       const done = v => { this.tick = null; this.reticle(false); M.dispose(); this.mapper = null; if (v?.walls.length + v?.boxes.length) { P.maps = [v]; save(); } ok(v); };
       const draw = (msg = '') => {
         const n = M.s.walls.length, b = M.s.boxes.length, T = [['wall', 'Parede'], ['door', 'Porta'], ['box', 'Móvel'], ['col', 'Coluna']], pl = this.s.caps.planes;
@@ -98,15 +117,15 @@ export class ARFlow {
     });
   }
   /* ---- espera ---- */
-  waiting() { this.wait = true; this.onLobby(this.app.lob); }
+  waiting() { if (!this.app.calib) { this.show('<h3>De volta à sala</h3><p>O alinhamento precisa ser refeito.</p>'); return this.app.recal(); } this.wait = true; this.onLobby(this.app.lob); }
   onLobby(L) {
     if (!this.wait || !L || this.app.game) return; const a = this.app, on = L.players.filter(p => p.conn), ok = on.every(p => p.calib?.ok), h = !!a.host;
-    this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Voltar à sala</button></div>`);
+    this.show(`<h3>${ok ? 'Todos alinhados' : 'Aguardando os outros'}</h3><div class="rows">${on.map(p => `<div class="row"><b></b><small class="${p.calib?.ok ? 'ok' : 'no'}">${p.calib?.ok ? 'alinhado' : 'falta alinhar'}</small></div>`).join('')}</div>${h ? `<button class="btn pri c" id="go" ${ok ? '' : 'disabled'}>Iniciar partida</button>` : '<p>O anfitrião inicia a partida.</p>'}${h ? `<p>Código da sala: <b>${a.code}</b></p>` : on.find(p => p.id === a.id)?.calib?.ok ? '' : '<p>O anfitrião refez o alinhamento. Toque em Refazer.</p>'}<div class="two"><button class="btn c" id="rc">Refazer</button><button class="btn c" id="lb">Fechar a câmera</button></div>`);
     this.sheet.querySelectorAll('.row b').forEach((e, i) => e.textContent = on[i].name);
     if ($('#go')) $('#go').onclick = () => a.host.start();
     $('#lb').onclick = () => { this.wait = false; a.exitAR(); }; $('#rc').onclick = () => { this.wait = false; a.recal(); };
   }
   setMap() { }
-  end() { this.wait = false; this.tick = null; this.reticle(false); }
-  dispose() { this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
+  end() { this.wait = false; this.tick = null; this.reticle(false); const r = this.res; this.res = null; r?.(null); }
+  dispose() { this.dead = true; this.cal?.stopMarker(); this.end(); this.mapper?.dispose(); this.cal?.dispose(); this.scene?.traverse(o => { if (o.isLight) o.dispose?.(); }); }
 }

@@ -15,7 +15,7 @@ try {
     const g = __app.game, S = __app.session; let vis = 0, occ = 0, markThrough = 0; const t0 = performance.now(); let shotAt = null;
     while (performance.now() - t0 < 24000 && !(g.local.hits > 14)) {
       const eye = g.pose.p; let best = null;
-      for (const [id, r] of g.bots) { if (r.s.dead || !r.st.p) continue; const q = r.st.p, h = [q[0], 1.25, q[2]], see = g.world.los(eye, h) || g.world.los(eye, [q[0], 1.6, q[2]]), m = g.marks.state(id); see ? vis++ : occ++; if (!see && m?.opacity > .6) markThrough++; const d = Math.hypot(q[0] - eye[0], q[2] - eye[2]); if (see && (!best || d < best.d)) best = { d, q }; }
+      for (const [id, r] of g.bots) { if (r.s.dead || !r.st.p) continue; const q = r.st.p, h = [q[0], 1.25, q[2]], see = (() => { const k = .27 / (Math.hypot(q[0] - eye[0], q[2] - eye[2]) || 1), sx = (q[2] - eye[2]) * k, sz = (eye[0] - q[0]) * k; return [[0, 1.25], [0, 1.6], [1, 1.25], [-1, 1.25], [1, 1.5], [-1, 1.5]].some(([c, y]) => g.world.los(eye, [q[0] + sx * c, y, q[2] + sz * c])); })(), m = g.marks.state(id); see ? vis++ : occ++; if (!see && m?.opacity > .6) markThrough++; const d = Math.hypot(q[0] - eye[0], q[2] - eye[2]); if (see && (!best || d < best.d)) best = { d, q }; }
       if (best) { const dx = best.q[0] - eye[0], dz = best.q[2] - eye[2]; S.sim.yaw = Math.atan2(-dx, -dz); S.sim.pitch = Math.atan2(1.15 - eye[1], best.d); g.trigger = g.fresh = true; } else g.trigger = false;
       await new Promise(r => setTimeout(r, 40));
     } g.trigger = false;

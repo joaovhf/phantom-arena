@@ -99,9 +99,9 @@ function reticleMat() {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uHolo: { value: 0 } },
     vertexShader: 'varying vec3 vP;varying vec3 vC;void main(){vP=position;vC=(inverse(modelViewMatrix)*vec4(0.,0.,0.,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 vP;varying vec3 vC;uniform float uHolo;void main(){vec3 d=vP-vC;vec2 a=d.xy/max(1e-4,-d.z);if(d.z>0.)discard;float r=length(a);
-      float w=fwidth(r)*1.2+.0002;float dotA=1.-smoothstep(.0030-w,.0030+w,r);float g=exp(-r*r/(.007*.007))*.45;
+      float w=fwidth(r)*1.2+.0002;float dotA=1.-smoothstep(.0042-w,.0042+w,r);float g=exp(-r*r/(.007*.007))*.45;
       float ring=uHolo*(1.-smoothstep(.0011,.0011+w,abs(r-.0165)));float t=uHolo*(1.-smoothstep(.0009,.0009+w,min(abs(a.x),abs(a.y))))*step(.0165,r)*step(r,.0215);
-      float k=clamp(dotA+max(ring,t)*.9+g*.5,0.,1.);vec3 c=mix(vec3(.10,.16,.20),vec3(1.,.07,.03),k);gl_FragColor=vec4(c,max(k,.07));}`,
+      float k=clamp(dotA+max(ring,t)*.9+g*.5,0.,1.);vec3 c=mix(vec3(.10,.16,.20),vec3(1.,.16,.10),k);gl_FragColor=vec4(c,max(k,.07));}`,
   });
 }
 let holoMat = null;
