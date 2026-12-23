@@ -1,0 +1,5 @@
+// static dev server: node test/serve.mjs [port]
+import http from 'http';import fs from 'fs';import path from 'path';import {fileURLToPath} from 'url';
+const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..'),T={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.mp3':'audio/mpeg','.wav':'audio/wav','.ogg':'audio/ogg'};
+export const serve=(port=8080)=>new Promise(r=>{const s=http.createServer((q,a)=>{let p=decodeURIComponent(new URL(q.url,'http://x').pathname);if(p.endsWith('/'))p+='index.html';const f=path.join(root,p);if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){a.writeHead(404);return a.end()}a.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream','cache-control':'no-store'});fs.createReadStream(f).pipe(a)}).listen(port,()=>r(s))});
+if(process.argv[1]===fileURLToPath(import.meta.url))serve(+process.argv[2]||8080).then(()=>console.log('up'));
