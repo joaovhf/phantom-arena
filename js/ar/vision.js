@@ -14,7 +14,7 @@ export function assign(tracks, people) {
   L.sort((a, b) => b[0] - a[0]); const used = new Set(); for (const [s, t, p, r] of L) if (r > (t.was === p.id ? STAY : YES) && !t.id && !used.has(p.id)) { const alt = Math.max(0, ...L.filter(x => x[1] === t && x[2] !== p && !used.has(x[2].id)).map(x => x[0])); t.id = p.id; t.sure = s - alt > .035; used.add(p.id); }
 }
 export class PersonVision {
-  constructor(session) { this.s = session; this.tracks = []; this.hist = []; this.n = 0; this.ok = false; this.ms = 0; this.last = -1e9; this.keep = 480; this.people = []; this.tid = 1; this.dead = false; this.err = null; }
+  constructor(session) { this.s = session; this.tracks = []; this.hist = []; this.n = 0; this.ok = false; this.ms = 0; this.last = -1e9; this.keep = 480; this.people = []; this.tid = 1; this.dead = false; this.err = null; this.late = 0; this.bad = 0; }
   /** carrega o detector: em worker quando dá, senão na própria página */
   async load() {
     try {
@@ -24,28 +24,38 @@ export class PersonVision {
     } catch (e) { console.warn('detector no worker:', e.message); this.w?.terminate(); this.w = null; if (this.dead) return; const M = await import('./person-worker.js'); this.det = await M.createDetector(); this.M = M; }
     this.ok = !this.dead;
   }
-  fail(e) { if (!this.err) console.warn('detector:', e); this.err = e; }
+  fail(e) { if (!this.err) console.warn('detector:', e); this.err = e; if (this.ok && ++this.bad > 6) this.revive(); }
   poseAt(t, q) { const H = this.hist; let i = H.length - 1; while (i > 0 && H[i].t > t) i--; const a = H[i], b = H[Math.min(i + 1, H.length - 1)]; if (!a) return q.copy(this.s.camera.quaternion); return q.copy(a.q).slerp(b.q, b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0); }
+  /** o que olhar agora: imagem inteira, centro ou só em volta da mira. De longe a pessoa fica pequena demais na imagem inteira e escapa */
+  next() { const k = this.turn = ((this.turn || 0) + 1) % 4; if (k % 2 === 0) return 0; return k === 3 && !this.tracks.some(t => t.id && t.crop && t.s > .55) ? .6 : 1; }
+  /** o detector parou de responder ou só devolve erro: abre outro, sem parar a partida */
+  async revive() {
+    if (this.reviving || this.dead) return; this.reviving = true; this.ok = false; this.revived = (this.revived || 0) + 1; console.warn('detector reiniciado'); try { this.w?.terminate(); this.det?.close?.(); } catch { /* já encerrado */ } this.w = this.det = null; this.job = null; this.bad = 0; this.jt = this.gap = 0;
+    try { await this.load(); } catch (e) { this.fail(e.message); setTimeout(() => { this.reviving = false; this.revive(); }, 3000); return; } this.reviving = false;
+  }
   /** a cada quadro */
   update(now = performance.now()) {
     const c = this.s.camera; this.hist.push({ t: now, q: c.quaternion.clone() }); if (this.hist.length > 60) this.hist.shift();
     this.tracks = this.tracks.filter(t => now - t.t < this.keep); if (!this.ok || now - this.last < (this.det ? Math.max(160, this.ms * 2) : 70)) return;
-    if (this.job) { if (now - this.job.t > 4000) this.job = null; else return; }
-    const f = this.s.grabFrame(384); if (!f) return; this.last = now; const j = { t: now, w: f.width, h: f.height, f: f.fx, q: this.poseAt(now - LAG, new THREE.Quaternion()) };
+    if (this.job) { if (now - this.job.t > 4000) { this.job = null; if (++this.late > 1) { this.late = 0; this.revive(); return; } } else return; }
+    const crop = this.next(now), f = this.s.grabFrame(crop ? 320 : 384, crop); if (!f) return; this.last = now; const j = { crop: f.crop || 0, t: now, w: f.width, h: f.height, f: f.fx, q: this.poseAt(now - LAG, new THREE.Quaternion()) };
     if (this.w) { this.job = j; this.w.postMessage({ id: ++this.n, buf: f.data.buffer, w: f.width, h: f.height }, [f.data.buffer]); }
     else { const t = performance.now(); try { this.take(this.M.detect(this.det, new ImageData(f.data, f.width, f.height)), j); } catch (e) { this.fail(e.message); } this.ms = performance.now() - t; this.n++; }
   }
   take(out, j) {
-    if (!j || this.dead) return; this.seen = (this.seen || 0) + 1; this.err = null; if (this.jt) this.gap = (this.gap || 120) * .7 + Math.min(700, j.t - this.jt) * .3; this.jt = j.t; this.keep = clamp((this.gap || 120) * 3, 480, 1300); const now = j.t, free = new Set(this.tracks), L = out.map(d => { const [x0, y0, x1, y1] = d.b; return { d, r: [(x0 - j.w / 2) / j.f, (y0 - j.h / 2) / j.f, (x1 - j.w / 2) / j.f, (y1 - j.h / 2) / j.f], cut: y1 > j.h * .975, top: y0 < j.h * .02 }; }).filter(o => o.r[3] - o.r[1] > .06).sort((a, b) => b.d.s - a.d.s);
+    if (!j || this.dead) return; this.seen = (this.seen || 0) + 1; this.err = null; this.late = this.bad = 0; if (this.jt) this.gap = (this.gap || 120) * .7 + Math.min(700, j.t - this.jt) * .3; this.jt = j.t; this.keep = clamp(Math.max((this.gap || 120) * 4, (this.ms || 0) * 3.5), 560, 1500); const now = j.t, free = new Set(this.tracks), L = out.map(d => { const [x0, y0, x1, y1] = d.b; return { d, r: [(x0 - j.w / 2) / j.f, (y0 - j.h / 2) / j.f, (x1 - j.w / 2) / j.f, (y1 - j.h / 2) / j.f], cut: y1 > j.h * .975, top: y0 < j.h * .02, side: j.crop && (x0 < j.w * .05 || x1 > j.w * .95 || (j.crop < 1 && (y0 < j.h * .04 || y1 > j.h * .96 || y1 - y0 > j.h * .8))) }; }).filter(o => o.r[3] - o.r[1] > .06).sort((a, b) => b.d.s - a.d.s);
+    const lim = j.w / 2 / j.f, inside = t => { if (!j.crop) return true; const p = V2.copy(t.c).applyQuaternion(Qi.copy(j.q).invert()); return p.z < -.1 && Math.abs(p.x / p.z) + (t.r[2] - t.r[0]) * .5 < lim * .95 && (j.crop === 1 || Math.abs(p.y / p.z) + t.h * .5 < lim * .95); }; // só conta como ausente quem caberia no recorte
     for (const o of L) {
       const r = o.r, c = V.set((r[0] + r[2]) / 2, -(r[1] + r[3]) / 2, -1).applyQuaternion(j.q).normalize().clone(), h = r[3] - r[1]; let best = null, bd = .35;
       for (const t of free) { const a = t.c.angleTo(c), k = a / Math.max(.18, Math.min(.6, h)) + Math.abs(Math.log(h / t.h)) * .25; if (a < .4 && k < bd * 2.4 && (!best || k < best.k)) best = { t, k }; }
-      let t = best?.t; if (t) free.delete(t); else { if (o.d.s < .42) continue; this.tracks.push(t = { k: 'v' + this.tid++, n: 0, t0: now, votes: new Map() }); }
+      let t = best?.t; if (o.side) { // cortada pela borda do recorte: prova que está ali, mas não serve para medir
+        for (const q of this.tracks) if (q.c.angleTo(c) < Math.max(.12, (q.r[2] - q.r[0]) * .7)) { free.delete(q); q.miss = 0; } continue; }
+      if (t) free.delete(t); else { if (o.d.s < .42) continue; this.tracks.push(t = { k: 'v' + this.tid++, n: 0, t0: now, votes: new Map() }); }
       const dt = (now - t.t) / 1000; if (t.n && dt > 0) { V2.copy(c).sub(t.c).multiplyScalar(1 / dt); t.v.lerp(V2, .5).clampLength(0, 1.2); } else t.v = new THREE.Vector3();
       const w = r[2] - r[0], full = !o.cut && !o.top && h > w * 1.6, di = clamp(full ? 1.68 / h : .56 / Math.max(.04, Math.min(w, h)), .5, 20);
-      t.dist = t.n ? t.dist + (di - t.dist) * .4 : di; t.look = t.look ? t.look.map((v, i) => v + (o.d.look[i] - v) * .25) : o.d.look; Object.assign(t, { r, q: j.q, f: j.f, c, h, t: now, s: o.d.s, area: w * h, cut: o.cut, top: o.top, miss: 0 }); t.n++;
+      t.dist = t.n ? t.dist + (di - t.dist) * .4 : di; t.look = t.look ? t.look.map((v, i) => v + (o.d.look[i] - v) * .25) : o.d.look; Object.assign(t, { r, q: j.q, f: j.f, c, h, t: now, s: o.d.s, area: w * h, cut: o.cut, top: o.top, miss: 0, crop: j.crop }); t.n++;
     }
-    for (const t of free) t.miss = (t.miss || 0) + 1; this.tracks = this.tracks.filter(t => !(t.miss > 2)); // três leituras sem a pessoa: saiu da imagem ou está atrás de algo
+    for (const t of free) if (inside(t)) t.miss = (t.miss || 0) + (j.crop ? 1.5 : t.crop ? .6 : 1); this.tracks = this.tracks.filter(t => !(t.miss > 2)); // três leituras sem a pessoa: saiu da imagem ou está atrás de algo
     this.name();
   }
   setPeople(L) { const old = new Map(this.people.map(p => [p.id, p])); this.people = L.map(p => ({ ...p, extra: JSON.stringify(old.get(p.id)?.looks) === JSON.stringify(p.looks) ? old.get(p.id)?.extra : undefined })); this.name(); }

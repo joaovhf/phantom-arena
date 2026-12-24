@@ -103,7 +103,7 @@ class BaseSession {
     this._onFrame?.(dt);
     if (this._stopped) return;
     for (const v of this._vm) patchViewModel(v);
-    if (draw) this.renderer.render(this.scene, this.camera);
+    if (draw) { this.renderer.render(this.scene, this.camera); this.onRendered?.(); }
   }
   stop() {
     if (this._stopped) return;
@@ -177,8 +177,13 @@ class BaseSession {
   worldPoints() { return []; }
   /** Drift fix from a marker whose arena pose is known: cam = true camera matrix in tracking space. Only tiers without 6DoF use it. */
   correctPose() {}
-  _videoFrame(video, maxW = 960) {
+  /** crop: 0 a 1, quadrado central com essa fração do lado menor da imagem */
+  _videoFrame(video, maxW = 960, crop = 0) {
     const W = video?.videoWidth, H = video?.videoHeight; if (!W || video.readyState < 2) return null;
+    if (crop) {
+      const s = Math.min(W, H) * Math.min(1, crop), n = Math.min(maxW, Math.round(s)), c = this._cc ||= document.createElement('canvas'); if (c.width !== n) c.width = c.height = n; const g = this._c2 ||= c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(video, (W - s) / 2, (H - s) / 2, s, s, 0, 0, n, n); return { data: g.getImageData(0, 0, n, n).data, width: n, height: n, crop, fx: this._videoFocal(W, H) * n / s };
+    }
     const k = Math.min(1, maxW / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
     const c = this._gc ||= document.createElement('canvas'); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = this._g2 ||= c.getContext('2d', { willReadFrequently: true });
@@ -393,7 +398,7 @@ class SlamSession extends BaseSession {
     if (!(k > 0.2 && k < 5)) return false;
     this.trackingScale = k; this.camera.position.copy(this._raw.p).multiplyScalar(k); this.camera.updateMatrixWorld(true); return true;
   }
-  grabFrame(w) { return this._videoFrame(this.video, w); }
+  grabFrame(w, crop) { return this._videoFrame(this.video, w, crop); }
   recenter() { this.XR8.XrController.recenter(); }
   pauseCamera(on) { if (!!on === !!this.paused) return; super.pauseCamera(on); if (on) { this.XR8.pause(); this._set('lost', 'pausado'); } else this.XR8.resume(); }
   _close() {
@@ -468,7 +473,7 @@ class GyroSession extends BaseSession {
   }
   /** Player says "I walked here": place the camera over an arena floor point (rotation-only tier). */
   teleport(x, z) { const p = new THREE.Vector3(x, 0, z).applyMatrix4(this.arenaRoot.matrixWorld); this._pos.set(p.x, this.floorY + this.cameraHeight, p.z); }
-  grabFrame(w) { return this._videoFrame(this.video, w); }
+  grabFrame(w, crop) { return this._videoFrame(this.video, w, crop); }
   _videoFocal(W, H) { return Math.max(W, H) / 2 / Math.tan((this.fovLong * DEG) / 2); }
   pauseCamera(on) { if (!!on === !!this.paused) return; super.pauseCamera(on); this.stream?.getVideoTracks().forEach((t) => { t.enabled = !on; }); if (on) { this.video.pause(); this._set('lost', 'pausado'); } else { this.video.play().catch(() => {}); this._set('limited'); } }
   _close() { this.stream?.getTracks().forEach((t) => t.stop()); if (this.video) { this.video.srcObject = null; this.video.remove(); } }

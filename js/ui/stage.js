@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createSoldier, loadChar, hasModel } from '../art/soldiers.js';
 import { createWeaponMesh } from '../art/weapons3d.js';
 import { charOf } from '../profile.js';
+import { vmLevel } from '../art/vm-light.js';
 
 export class Stage {
   constructor(renderer, box) {
@@ -30,9 +31,9 @@ export class Stage {
     this.root.rotation.set(0, 0, 0); const m = createWeaponMesh(id, custom || {}, { lod: 0 }), b = new THREE.Box3().setFromObject(m), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
     m.position.sub(c); this.root.add(m); this.len = Math.max(s.z, .3);
   }
-  hands(vm, id, custom, l) { this.clear(); this.mode = 'hands'; this.floor.visible = false; this.vm = vm; this.cam.add(vm.object); this.scene.add(this.cam); vm.setGloves(l.gloves, { watch: l.watch }); vm.setUniform(l.uniform === 'orig' ? charOf(l.char).sl : l.uniform); vm.setWeapon(id, custom || {}, { instant: true }); vm.setADS(false); }
+  hands(vm, id, custom, l) { this.clear(); this.mode = 'hands'; this.floor.visible = false; this.vm = vm; this.cam.add(vm.object); this.scene.add(this.cam); vm.setGloves(l.gloves, { watch: l.watch }); vm.setUniform(l.uniform, charOf(l.char).arm); vm.setWeapon(id, custom || {}, { instant: true }); vm.setADS(false); }
   frame(dt) {
-    this.t += dt; this.scene.environmentIntensity = this.mode === 'home' ? .32 : 1.15; const w = innerWidth, h = innerHeight, land = w > h && h < 560; this.cam.aspect = w / h; this.hold = Math.max(0, (this.hold || 0) - dt); this.cam.clearViewOffset();
+    vmLevel(null, false); this.t += dt; this.scene.environmentIntensity = this.mode === 'home' ? .32 : 1.15; const w = innerWidth, h = innerHeight, land = w > h && h < 560; this.cam.aspect = w / h; this.hold = Math.max(0, (this.hold || 0) - dt); this.cam.clearViewOffset();
     if (this.mode === 'home') {
       this.cam.fov = 27; this.cam.position.set(0, 1.42, 3.0); this.cam.lookAt(.02, 1.2, 0); this.root.position.set(-.1 - Math.max(0, w / h - 1.78) * .12, 0, 0); this.root.rotation.y = 0;
       if (this.side && this.zoomFace) { this.fz = Math.min(1, (this.fz || 0) + dt * 3); } else this.fz = Math.max(0, (this.fz || 0) - dt * 3); if (this.fz) { const k = this.fz * this.fz * (3 - 2 * this.fz); this.cam.position.set(0, 1.42 + .2 * k, 3 - 1.45 * k); this.cam.lookAt(.02, 1.2 + .38 * k, 0); }

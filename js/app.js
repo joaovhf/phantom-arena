@@ -41,7 +41,7 @@ const shop = (k, id) => { const c = priceOf(k, id), d = c - P.coins; return d > 
 const S = {
   home() {
     const l = level(), a = xpFor(l), b = xpFor(l + 1);
-    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 8</p></div>
+    return `<div class="home"><div><h1>Phantom<br>Arena</h1><p class="sub">Combate tático em realidade aumentada, na sua sala.</p><p class="note">Versão 9</p></div>
     <div><button class="who" data-go="profile"><span><b>${esc(P.name || 'Operador')}</b><small>Nível ${l}, ${rankOf(l)}, ${pts(P.coins)}</small></span><span class="bar"><i style="transform:scaleX(${Math.min(1, (P.xp - a) / (b - a))})"></i></span></button>
     <div class="acts"><button class="btn pri" data-go="solo">Jogar contra bots</button><button class="btn" data-go="create">Criar partida</button><button class="btn" data-go="join">Entrar</button></div>
     <div class="nav"><button data-act="kit">Personagem</button><button data-go="armory">Arsenal</button><button data-go="gear">Equipamento</button><button data-go="settings">Ajustes</button></div></div></div>`;
@@ -260,7 +260,7 @@ function stopGame() { if (!app.game) return; app.offSt?.(); app.offSt = null; ap
 function play() {
   stopGame(); ui.hidden = true; $('#overlay').hidden = false; app.stage?.clear(); sheet.innerHTML = ''; sheet.className = ''; const s = app.session; app.flow.end();
   s.setWorldMap(app.map); s.setOccluderDebug(P.settings.occDebug); $('#hud').hidden = false;
-  const l = app.sent || P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform === 'orig' ? charOf(l.char).sl : l.uniform); s.attachViewModel(app.vm.object); app.shown = false;
+  const l = app.sent || P.loadout; app.vm.setGloves(l.gloves, { watch: l.watch }); app.vm.setUniform(l.uniform, charOf(l.char).arm); app.vm.light = s.light; app.vm.resetTest?.(); s.onRendered = s.kind === 'webxr' ? null : () => app.vm.selfTest?.(renderer); if (app.cfg.free && s.sun) s.sun.castShadow = false; s.attachViewModel(app.vm.object); app.shown = false;
   app.vm.setWeapon(l.secondary, l.custom[l.secondary] || {}, { instant: true }); // prepara a segunda arma na carga, não na primeira troca
   app.fx ||= createFX(s.arenaRoot, s.camera); app.audio.volume = P.settings.volume;
   app.game = new Game({ session: s, camera: s.camera, link: app.link, host: app.host, multi: app.multi, vision: app.cfg.free ? app.vision : null, looks: looks(app.lob), myId: app.id, cfg: { ...app.cfg }, map: app.map, audio: app.audio, vm: app.vm, fx: app.fx, loadout: l, settings: P.settings, onMenu: menu, onFps: tune });
@@ -268,13 +268,13 @@ function play() {
   if (!app.wl || app.wl.released) try { navigator.wakeLock?.request('screen').then(w => app.wl = w).catch(() => { }); } catch { }
 }
 /* qualidade dinâmica: baixa a resolução antes de deixar cair a fluidez */
-let slow = 0, fast = 0;
+let slow = 0, fast = 0; const LOW = Math.min(1, devicePixelRatio);
 const shadowsOff = () => { const s = app.session?.sun; if (s) s.castShadow = false; };
 /* tudo o que o combate usa é enviado à placa de vídeo antes de começar, para não travar no primeiro inimigo */
 async function prewarm() {
   const s = app.session; if (!s || app.warm === s) return; app.warm = s; const L = [];
   try {
-    for (const cls of ['assault', 'scout', 'heavy']) { const o = createSoldier({ cls, weapon: 'assault', team: null, uniform: null, seed: 3 }); o.object.position.set(0, 0, -4); s.arenaRoot.add(o.object); L.push(o); }
+    for (const cls of app.cfg.free ? [] : ['assault', 'scout', 'heavy']) { const o = createSoldier({ cls, weapon: 'assault', team: null, uniform: null, seed: 3 }); o.object.position.set(0, 0, -4); s.arenaRoot.add(o.object); L.push(o); }
     s.scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (m[k]?.image) renderer.initTexture(m[k]); });
     await Promise.race([renderer.compileAsync(s.scene, s.camera), new Promise(r => setTimeout(r, 2500))]);
   } catch (e) { console.warn('prewarm', e); } finally { for (const o of L) { o.object.removeFromParent(); o.dispose(); } }
@@ -284,12 +284,12 @@ function tune(fps) {
   if (P.settings.quality !== 'auto') return;
   if (xs.kind === 'webxr') { slow = fps < 28 ? slow + 1 : 0; fast = fps > 50 ? fast + 1 : 0; const v = xs.vscale || 1; if (slow > 1) { slow = 0; if (v > .55) xs.vscale = Math.max(.5, v * .82); else shadowsOff(); app.fx.setQuality(0); } else if (fast > 16 && v < 1) { fast = 0; xs.vscale = Math.min(1, v * 1.12); } return; }
   slow = fps < 27 ? slow + 1 : 0; fast = fps > 52 ? fast + 1 : 0; const pr = renderer.getPixelRatio();
-  if (slow > 1 && pr > .8) { renderer.setPixelRatio(Math.max(.8, pr * .82)); slow = 0; app.game.low = true; app.fx.setQuality(0); } else if (fast > 16 && pr < app.pr()) { renderer.setPixelRatio(Math.min(app.pr(), pr * 1.12)); fast = 0; app.game.low = false; app.fx.setQuality(2); }
-  if (slow > 2 && pr <= .8) { shadowsOff(); slow = 0; }
+  if (slow > 1 && pr > LOW) { renderer.setPixelRatio(Math.max(LOW, pr * .82)); slow = 0; app.game.low = true; app.fx.setQuality(0); } else if (fast > 16 && pr < app.pr()) { renderer.setPixelRatio(Math.min(app.pr(), pr * 1.12)); fast = 0; app.game.low = false; app.fx.setQuality(2); }
+  if (slow > 2 && pr <= LOW) { shadowsOff(); slow = 0; }
 }
 function menu() {
   const g = app.game; if (!g || sheet.children.length) return; g.setPause(true, 'menu'); app.session.pauseCamera?.(false);
-  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Em pausa você não atira nem é atingido, por no máximo 2 minutos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<p class="note">Som: ${!P.settings.volume ? 'mudo nos ajustes' : app.audio.context?.state === 'running' ? 'ligado' : 'bloqueado, toque na tela'}. Tiros ${g.local.shots}, acertos ${g.local.hits}</p><button class="btn pri" id="m1">Continuar</button>${app.vision ? app.lob.players.filter(p => p.conn && p.id !== app.id).map(p => `<button class="btn" data-lk="${p.id}">Registrar ${esc(p.name)} de novo</button>`).join('') : ''}<button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
+  sheet.className = 'full'; sheet.innerHTML = `<div class="panel"><h2>Pausa</h2><p>${app.multi ? 'Os outros continuam jogando. Em pausa você não atira nem é atingido, por no máximo 2 minutos.' : 'A partida está parada.'}</p><p class="note" id="diag">${{ webxr: 'WebXR', slam: 'Rastreamento visual', gyro: 'Giroscópio', sim: 'Treino' }[app.session.kind]}, ${Math.round(g.fps || 0)} quadros por segundo${app.vm?.safe ? ', luz simplificada' : ''}, ${app.vision ? `detector ${Math.round(app.vision.ms)} ms, ${app.vision.tracks.length} ${app.vision.tracks.length === 1 ? 'pessoa' : 'pessoas'} na câmera${app.vision.err ? ', erro no detector' : ''}` : `${app.map.walls.length} paredes e ${app.map.boxes.length} móveis reconhecidos`}</p>${app.multi ? `<p class="note">Conexão: ${app.host ? [...app.host.net.conns.values()].map(c => c.via).join(', ') || 'ninguém' : `${app.link.via}, ${Math.round(app.link.rtt)} ms`}</p>` : ''}<p class="note">Som: ${!P.settings.volume ? 'mudo nos ajustes' : app.audio.context?.state === 'running' ? 'ligado' : 'bloqueado, toque na tela'}. Tiros ${g.local.shots}, acertos ${g.local.hits}</p><button class="btn pri" id="m1">Continuar</button>${app.vision ? app.lob.players.filter(p => p.conn && p.id !== app.id).map(p => `<button class="btn" data-lk="${p.id}">Registrar ${esc(p.name)} de novo</button>`).join('') : ''}<button class="btn" id="m3">${P.settings.occDebug ? 'Ocultar' : 'Mostrar'} contorno dos obstáculos</button><button class="btn" id="m2">${app.multi && app.host ? 'Encerrar a partida para todos' : 'Encerrar e desligar a câmera'}</button></div>`;
   sheet.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { const id = b.dataset.lk; $('#m1').click(); toast('Aponte a câmera para a pessoa.'); setTimeout(() => app.regLook(id), 1800); });
   $('#m1').onclick = () => { sheet.innerHTML = ''; sheet.className = ''; g.setPause(false, 'menu'); }; $('#m3').onclick = () => { P.settings.occDebug = !P.settings.occDebug; save(); app.session.setOccluderDebug(P.settings.occDebug); $('#m1').click(); };
   $('#m2').onclick = () => { sheet.innerHTML = ''; if (app.multi) { const a = app.host; if (a) { a.finish(); } else { leave(); exitAR(); app.go('home'); } } else exitAR(); };

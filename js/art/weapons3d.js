@@ -1,4 +1,5 @@
 // Weapon meshes: PBR models (assets/weapons/*.glb) + wear/AO mask + runtime finish shader + attachments.
+import { vmLight } from './vm-light.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -80,7 +81,7 @@ function gunMaterial(maskId, finish) {
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv*mix(4.2,2.6,met) )').replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale*mix(.24,.07,met);'));
   };
   m.customProgramCacheKey = () => 'paGun1';
-  return (cache.mats[key] = m);
+  return (cache.mats[key] = vmLight(m));
 }
 const simple = {};
 function simpleMat(k) {
@@ -91,7 +92,7 @@ function simpleMat(k) {
     pa_shell: () => S([.20, .018, .014], .5, 0), pa_glass: () => new THREE.MeshStandardMaterial({ color: 0x0a1210, roughness: .06, metalness: 0, transparent: true, opacity: .10, depthWrite: false, side: THREE.DoubleSide }),
     pa_lens: reticleMat,
   };
-  const m = (D[k] || (() => S([.03, .03, .03], .5, .5)))(); m.name = k; return (simple[k] = m);
+  const m = (D[k] || (() => S([.03, .03, .03], .5, .5)))(); m.name = k; return (simple[k] = vmLight(m));
 }
 /** Collimated reticle: dot stays on the bore axis whatever the eye position (like a real reflex sight). */
 function reticleMat() {

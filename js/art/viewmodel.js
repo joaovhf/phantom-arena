@@ -1,7 +1,7 @@
 // First-person view model: gloved skinned hands solved against the weapon's real volumes, sleeves, recoil, reload, ADS.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { vmLight, vmLevel, vmSelfTest, vmSafe, vmReset } from './vm-light.js';
 import { loadWeaponAssets, createWeaponMesh, heightToNormal, noiseTile, NEAR } from './weapons3d.js';
 
 const HB = new URL('../../assets/hands/', import.meta.url).href;
@@ -11,7 +11,7 @@ for (const [k, n] of [['i', 'index'], ['m', 'middle'], ['r', 'ring'], ['p', 'pin
 const RAD = { t: .0112, i: .0098, m: .0100, r: .0095, p: .0086 };
 
 export const GLOVES = [
-  { id: 'black', name: 'Tática preta', unlockLevel: 1, back: [.020, .021, .023], palm: [.030, .030, .031], trim: [.010, .010, .011], rough: .86, palmRough: .62 },
+  { id: 'black', name: 'Tática preta', unlockLevel: 1, back: [.042, .044, .048], palm: [.062, .060, .058], trim: [.018, .018, .020], rough: .86, palmRough: .62 },
   { id: 'combat', name: 'Combate verde', unlockLevel: 2, back: [.062, .068, .040], palm: [.150, .112, .070], trim: [.034, .037, .024], rough: .92, palmRough: .66 },
   { id: 'camo', name: 'Camuflada', unlockLevel: 4, back: [.16, .13, .085], palm: [.120, .092, .060], trim: [.050, .043, .030], rough: .92, palmRough: .68, camo: 1 },
   { id: 'guard', name: 'Proteção reforçada', unlockLevel: 6, back: [.026, .027, .029], palm: [.034, .033, .033], trim: [.010, .010, .010], rough: .84, palmRough: .6, plates: 1 },
@@ -19,7 +19,7 @@ export const GLOVES = [
   { id: 'fingerless', name: 'Meio-dedo', unlockLevel: 3, back: [.022, .023, .025], palm: [.034, .032, .031], trim: [.010, .010, .011], rough: .88, palmRough: .64, tip: .62 },
   { id: 'none', name: 'Sem luvas', unlockLevel: 1, back: [.40, .215, .140], palm: [.46, .265, .185], trim: [.3, .16, .1], rough: .55, palmRough: .55, tip: 0 },
 ];
-const UNI = { olive: [.082, .086, .050], coyote: [.205, .150, .090], urban: [.105, .110, .115], grey: [.105, .110, .115], navy: [.028, .037, .056], black: [.018, .018, .020], acu: [.16, .17, .15] };
+const UNI = { olive: [.082, .086, .050], coyote: [.205, .150, .090], urban: [.105, .110, .115], grey: [.105, .110, .115], navy: [.028, .037, .056], black: [.040, .041, .045], acu: [.16, .17, .15] };
 const GALIAS = { tactical: 'black', green: 'combat', protective: 'guard', skin: 'none' };
 
 let tx = null;
@@ -56,24 +56,28 @@ function gloveMat() {
       .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, `vec3 nW=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nL=texture2D(tL,vNormalMapUv*.8).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.5).xyz*2.-1.;
         float wv=back*(1.-tipP)*(1.-uR.w);vec3 mapN=normalize(vec3(mix(nL.xy*.42,nW.xy*.34,wv)*(1.-skin*.72)+nS.xy*.30*(1.-skin),1.));mapN.xy+=vec2(0.,(seam+edge)*.25);`));
   };
-  m.customProgramCacheKey = () => 'paGlove1'; return m;
+  m.customProgramCacheKey = () => 'paGlove1'; return vmLight(m);
 }
 import { CAMO, CAMO_GLSL } from './camo.js';
 function clothMat() {
-  const t = textures(), u = { uC: { value: V(...UNI.olive) }, uPat: { value: 0 }, uK: { value: CAMO.selva.map(c => new THREE.Color(c)) }, tS: { value: t.soft } };
+  const t = textures(), u = { uC: { value: V(...UNI.olive) }, uPat: { value: 0 }, uBare: { value: 0 }, uBand: { value: 0 }, uK: { value: CAMO.selva.map(c => new THREE.Color(c)) }, tS: { value: t.soft } };
   const m = new THREE.MeshStandardMaterial({ roughness: .93, metalness: 0, normalMap: t.weave, side: THREE.DoubleSide, envMapIntensity: .6 }); m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color;varying vec4 vF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=color;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vF;uniform vec3 uC;uniform sampler2D tS;' + CAMO_GLSL)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vF;uniform vec3 uC;uniform float uBare,uBand;uniform sampler2D tS;' + CAMO_GLSL)
       .replace('#include <color_fragment>', `float nz=texture2D(tS,vNormalMapUv*.21).r;vec2 wu=vNormalMapUv;vec3 c=uC;if(uPat>.5)c=camo(wu*.55)*.62;
         // tecido de sarja: fios visíveis, trama antirrasgo, desbotado nas dobras altas e sujeira nas baixas
         float th=texture2D(normalMap,wu*.66).x*.6+texture2D(normalMap,wu.yx*.66).y*.4;vec2 rg=abs(fract(wu*vec2(2.,2.))-.5);float rip=smoothstep(.455,.485,max(rg.x,rg.y));
         float wear=smoothstep(.82,1.02,vF.r),mot=texture2D(tS,wu*vec2(.9,.55)+.3).g,dirt=smoothstep(.52,.72,texture2D(tS,wu*.07+.6).r);
-        c*=(.80+.40*nz)*vF.r*vF.r;c*=.72+.56*th;c*=1.+rip*.10;c*=.90+.20*mot;c=mix(c,c*1.22+.006,wear*.6);c=mix(c,c*vec3(.74,.70,.64),dirt*.45);c=mix(c,c*.55,vF.g);diffuseColor.rgb=c;`)
-      .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, 'vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.3).xyz*2.-1.;vec3 nT=texture2D(normalMap,vNormalMapUv*.66).xyz*2.-1.;vec3 nF=texture2D(tS,vNormalMapUv*vec2(1.3,.75)).xyz*2.-1.;mapN=normalize(vec3(mapN.xy*.25+nT.xy*.6+nS.xy*.42+nF.xy*.36,1.));'));
+        c*=(.80+.40*nz)*vF.r*vF.r;c*=.72+.56*th;c*=1.+rip*.10;c*=.90+.20*mot;c=mix(c,c*1.22+.006,wear*.6);c=mix(c,c*vec3(.74,.70,.64),dirt*.45);c=mix(c,c*.55,vF.g);
+        if(uBand>.5){float y=wu.y/40.;float b1=smoothstep(.118,.121,y)-smoothstep(.165,.168,y),b2=smoothstep(.130,.132,y)-smoothstep(.153,.155,y);c=mix(c,vec3(.62,.66,.05),b1);c=mix(c,vec3(.62,.63,.64),b2);}
+        if(uBare>.5){float bl=texture2D(tS,wu*vec2(.13,.045)).r,po=texture2D(tS,wu*vec2(2.1,1.3)).g;c=uC*(.80+.34*bl)*(.93+.14*po)*mix(.74,1.,smoothstep(.45,.95,vF.r));c=mix(c,c*vec3(1.10,.90,.84),smoothstep(.5,.75,bl)*.5);}
+        diffuseColor.rgb=c;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.58,uBare);')
+      .replace('#include <normal_fragment_maps>', FRAG_N.replace(/vec3 mapN = [^;]*;/, 'vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.;vec3 nS=texture2D(tS,vNormalMapUv*.3).xyz*2.-1.;vec3 nT=texture2D(normalMap,vNormalMapUv*.66).xyz*2.-1.;vec3 nF=texture2D(tS,vNormalMapUv*vec2(1.3,.75)).xyz*2.-1.;mapN=normalize(vec3(mapN.xy*.25+nT.xy*.6+nS.xy*.42+nF.xy*.36,1.));if(uBare>.5)mapN=normalize(vec3(nF.xy*.10+nS.xy*.05,1.));'));
   };
-  m.customProgramCacheKey = () => 'paCloth3'; return m;
+  m.customProgramCacheKey = () => 'paCloth4'; return vmLight(m);
 }
 
 /** Tube along +Y with elliptical section; shape(y,theta)->{x,z,ao,trim} */
@@ -94,6 +98,12 @@ function sleeveGeo(sg) { // y=0 at the wrist joint, forearm swells towards the e
     const f = am * (f1 * (.55 + .45 * n1) + .85 * f2 * (.6 + .4 * n2)) + hem * .0022 * n2, st = (j >= 4 && Math.abs(y - .053) < .003) ? -.0009 : 0, sag = hem * .004 * Math.max(0, -Math.cos(a) * sg);
     return { x: Math.cos(a) * (rx + f + st + sag), z: Math.sin(a) * (rz + f + st), y, ao: j < 3 ? .3 : clamp(.62 + f / (am + .0014) * .42, .5, 1.05), trim: st ? .7 : 0 };
   });
+}
+
+/** antebraço sem manga: músculo e punho, sem dobras */
+function armGeo(sg) {
+  const L = .56, ys = []; for (let i = 0; i < 48; i++) ys.push(.030 + (L - .030) * i / 47);
+  return tubeGeo(ys, 40, (y, a) => { const u = clamp((y - .03) / .36, 0, 1), sw = Math.sin(Math.min(1, u * 1.15) * Math.PI * .60), m = .0022 * sw * Math.cos(a * 2 + sg * .6); return { x: Math.cos(a) * (.0232 + .0165 * sw + m), z: Math.sin(a) * (.0300 + .0125 * sw - m), y, ao: clamp(.55 + (y - .03) / .05, .55, 1) }; });
 }
 
 class Hand {
@@ -161,17 +171,17 @@ export async function createViewModel(opts = {}) {
   await loadWeaponAssets(); const gl = new GLTFLoader(), [gr, gl2] = await Promise.all(['right', 'left'].map((s) => gl.loadAsync(HB + s + '.glb')));
   const object = new THREE.Group(); object.name = 'viewmodel'; const rig = new THREE.Group(); object.add(rig);
   const R = new Hand(gr.scene, 'right'), L = new Hand(gl2.scene, 'left'); rig.add(R.o, L.o);
-  const cloth = clothMat(), slv = {}; for (const h of [R, L]) { const m = new THREE.Mesh(sleeveGeo(h.sg), cloth); m.frustumCulled = false; object.add(m); slv[h.side] = m; }
+  const cloth = clothMat(), slv = {}, geo = { cloth: {}, bare: {} }; for (const h of [R, L]) { geo.cloth[h.side] = sleeveGeo(h.sg); geo.bare[h.side] = armGeo(h.sg); const m = new THREE.Mesh(geo.cloth[h.side], cloth); m.frustumCulled = false; object.add(m); slv[h.side] = m; }
   const cap = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: .75, metalness: .3 })); cap.visible = false; rig.add(cap);
   // sniper / 4x scope picture
   const scope = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { a: { value: 1 }, o: { value: 0 }, sh: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=vec4(position.xy,-.99,1.);}', fragmentShader: `varying vec2 v;uniform float a,o;uniform vec2 sh;void main(){vec2 p=v*vec2(a,1.);float r=length(p),R=.86;float w=fwidth(r);float out1=smoothstep(R-w,R+w,r);float sd=smoothstep(R*.80,R*1.03,length(p-sh));
     float px=w*.75;float x=abs(p.x),y=abs(p.y);float thin=1.-smoothstep(px,px*2.,min(x,y));float thick=(1.-smoothstep(.006,.006+px,min(x,y)))*step(.40,max(x,y));float tick=0.;float k=max(x,y);float m=abs(fract(k/.08+.5)-.5)*.08;tick=(1.-smoothstep(px,px*2.,m))*step(min(x,y),.012)*step(k,.39)*step(.03,k);float ret=clamp(max(max(thin,thick),tick),0.,1.)*(1.-out1);
     float ring=smoothstep(R,R+.012,r)*(1.-smoothstep(R+.03,R+.05,r));vec3 c=vec3(.004)+ring*.022;float al=max(max(out1,sd*.92),ret*.92);gl_FragColor=vec4(c,al*o);}` })); scope.frustumCulled = false; scope.renderOrder = 95; scope.visible = false; object.add(scope);
 
-  let gun = null, id = 'assault', custom = {}, ud = {}, poses = {}, pending = null, t = 0, ads = 0, adsOn = false, rl = null, fireT = 9, swT = 9, swDur = .5, env = null, renderer = null, sceneRef = null, key = '', time = 0, bob = 0, gloveId = 'black', magFrom = null; const cache = {};
+  let gun = null, id = 'assault', custom = {}, ud = {}, poses = {}, pending = null, t = 0, ads = 0, adsOn = false, rl = null, fireT = 9, swT = 9, swDur = .5, sceneRef = null, key = '', time = 0, bob = 0, gloveId = 'black', magFrom = null; const cache = {};
   const sp = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0 }, sway = V(), swv = V();
-  const prep = (root) => root.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; o.renderOrder = o.material.transparent ? 56 : 50; });
-  const spy = slv.right; spy.onBeforeRender = (r, s) => { renderer = r; sceneRef = s; };
+  const prep = (root) => root.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; o.renderOrder = o.material.transparent ? 56 : 50; vmLight(o.material); });
+  const spy = slv.right; spy.onBeforeRender = (r, s) => { sceneRef = s; };
 
   function solve() { // all contact poses for the current weapon
     const k = key; if (cache[k]) return cache[k]; const parts = [R.o, L.o]; parts.forEach((o) => o.removeFromParent()); const pist = id === 'pistol', P = {}, tilt = pist ? .33 : RAKE, ca = Math.cos(tilt), sa = Math.sin(tilt);
@@ -199,9 +209,8 @@ export async function createViewModel(opts = {}) {
   const apply = (H, a, b, k, off) => { H.o.position.copy(a.p); H.o.quaternion.copy(a.q); if (b && k > 0) { H.o.position.lerp(b.p, k); H.o.quaternion.slerp(b.q, k); } if (off) H.o.position.add(off); for (const n in a.b) { H.b[n].quaternion.copy(a.b[n]); if (b && k > 0) H.b[n].quaternion.slerp(b.b[n], k); } };
   function mount(wid, c) {
     if (gun) rig.remove(gun); id = wid; custom = c || {}; gun = createWeaponMesh(id, custom); ud = gun.userData; prep(gun); rig.add(gun); key = [id, custom.grip || '', custom.mag || ''].join(); rig.position.set(0, 0, 0); rig.quaternion.identity(); gun.updateMatrixWorld(true);
-    const par = gun.parent; par.remove(gun); gun.updateMatrixWorld(true); const t0 = performance.now(); poses = solve(); api.solveMs = performance.now() - t0; par.add(gun); rl = null; fireT = 9; if (env) applyEnv();
+    const par = gun.parent; par.remove(gun); gun.updateMatrixWorld(true); const t0 = performance.now(); poses = solve(); api.solveMs = performance.now() - t0; par.add(gun); rl = null; fireT = 9;
   }
-  function applyEnv() { object.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMap = env; }); }
   const nodeOff = (n, x, y, z) => { const o = ud.nodes?.[n]; if (o) { const h = o.userData.home; o.position.set(h.x + x, h.y + y, h.z + z); } };
   const seg = (x, a, b) => ss(x, a, b);
 
@@ -212,7 +221,12 @@ export async function createViewModel(opts = {}) {
       g = GALIAS[g] || g; const d = GLOVES.find((x) => x.id === g) || GLOVES[0]; gloveId = d.id; for (const h of [R, L]) { const u = h.mat.userData.u; u.cB.value.set(...d.back); u.cP.value.set(...d.palm); u.cT.value.set(...d.trim); u.uR.value.set(d.rough, d.palmRough, d.tip ?? 9, d.leather || 0); u.uCam.value = d.camo || 0; h.cuff.visible = d.id !== 'none'; h.cuffM.userData.u.uC.value.set(...d.back); h.cuffM.userData.u.uPat.value = d.camo || 0; h.plates.forEach((p) => (p.visible = !!d.plates)); }
       if (watch !== undefined) L.watch.visible = !!watch; L.watch.scale.setScalar(d.id === 'none' ? .84 : 1);
     },
-    setUniform(u) { u = String(u || 'olive').toLowerCase(); cloth.userData.u.uC.value.set(...(UNI[u] || UNI[Object.keys(UNI).find((k) => u.includes(k))] || UNI.olive)); cloth.userData.u.uPat.value = CAMO[u] ? 1 : 0; if (CAMO[u]) CAMO[u].forEach((c, i) => cloth.userData.u.uK.value[i].set(c)); },
+    /** u: cor da roupa; arm: { skin } braço nu, ou { c, band } manga da roupa original do personagem */
+    setUniform(u, arm = null) {
+      u = String(u || 'olive').toLowerCase(); const U = cloth.userData.u, bare = !!arm?.skin, own = !bare && u === 'orig' && arm?.c, pat = !bare && !own && CAMO[u];
+      U.uC.value.set(...(bare ? arm.skin : own || UNI[u] || UNI[Object.keys(UNI).find((k) => u.includes(k))] || UNI.olive)); U.uPat.value = pat ? 1 : 0; if (pat) CAMO[u].forEach((c, i) => U.uK.value[i].set(c));
+      U.uBare.value = bare ? 1 : 0; U.uBand.value = own && arm.band ? 1 : 0; for (const k in slv) slv[k].geometry = geo[bare ? 'bare' : 'cloth'][k];
+    },
     fire(rc) { const p = clamp(typeof rc === 'number' ? rc : (rc?.pitch ?? 1) * (rc?.pitch < .2 ? 57 : 1), .25, 4), k = { pistol: 1.15, smg: .6, carbine: .8, assault: .85, lmg: .9, sniper: 1.9, shotgun: 2 }[id] * (.75 + .25 * Math.min(2, p)) * (1 - .45 * ads); sp.vz += 1.25 * k; sp.vp += (id === 'pistol' ? 2.3 : 1.15) * k; sp.vy += (Math.random() - .5) * .7 * k; sp.vr += (Math.random() - .5) * 1.5 * k; fireT = 0; },
     reload(d) { rl = { t: 0, d: Math.max(.6, d || 2) }; adsOn = false; }, cancelReload() { rl = null; },
     setADS(b) { adsOn = !!b; },
@@ -222,7 +236,7 @@ export async function createViewModel(opts = {}) {
     get weaponId() { return id; }, get weapon() { return gun; }, get glove() { return gloveId; }, get reloading() { return !!rl; }, _hands: { R, L },
     update(dt, { moveSpeed = 0, angVel } = {}) {
       if (!gun) return; dt = Math.min(dt, .05); time += dt; fireT += dt;
-      if (renderer && sceneRef && !sceneRef.environment && !env) { const pm = new THREE.PMREMGenerator(renderer), rt = renderer.getRenderTarget(); env = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); renderer.setRenderTarget(rt); applyEnv(); }
+      vmLevel(api.light, !sceneRef?.environment);
       // weapon switch: lower, swap, raise
       let low = 0; if (swT < swDur) { swT += dt; const h = swDur * .45; if (pending && swT >= h) { const p = pending; pending = null; const s = swT; mount(...p); swT = s; } low = swT < h ? ss(swT, 0, h) : 1 - ss(swT, h, swDur); if (pending && swT >= swDur) swT = h; }
       ads += ((adsOn && !rl && low < .5 ? 1 : 0) - ads) * (1 - Math.exp(-dt * 13)); if (ads < .001) ads = 0; if (ads > .999) ads = 1; api.adsAmount = ads; const e = ads * ads * (3 - 2 * ads);
@@ -270,5 +284,6 @@ export async function createViewModel(opts = {}) {
     if (x < .15) return [0, 0, 0, 0]; if (x < .34) { const k = seg(x, .15, .33), a = Math.min(1, k * 2.2); return [-.05 * k * k, -.085 * a - .115 * k * k, .05 * k + .02 * a * (id === 'pistol' ? 1 : 0), x > .325 ? 1 : 0]; }
     const k = 1 - seg(x, .35, .545), a = Math.min(1, k * 2.2); return [-.05 * k * k, -.085 * a - .115 * k * k, .05 * k + .02 * a * (id === 'pistol' ? 1 : 0), 0];
   }
+  api.selfTest = vmSelfTest; api.resetTest = vmReset; Object.defineProperty(api, 'safe', { get: vmSafe });
   object.userData.api = api; prep(object); api.setGloves('black', { watch: true }); api.setUniform('olive'); return api;
 }
